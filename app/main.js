@@ -366,10 +366,14 @@ function txParse(agent, o, msgs) {
     if (o.isMeta || o.isSidechain) return;
     const c = o.message && o.message.content;
     if (o.type === 'user') {
-      // Claude Code writes a stop as a user message; show it as a note instead
-      const put = x => msgs.push(/^\[Request interrupted by user/.test(x) ? { r: 'n', x: 'You stopped it.' } : { r: 'u', x });
+      // Claude Code writes a stop, and a background task finishing, as user messages; show them as notes instead
+      const put = x => {
+        if (/^\[Request interrupted by user/.test(x)) return msgs.push({ r: 'n', x: 'You stopped it.' });
+        if (/^\s*<task-notification>/.test(x)) { const s = (x.match(/<summary>([\s\S]*?)<\/summary>/) || [])[1]; return msgs.push({ r: 'n', x: s ? s.trim().slice(0, 240) : 'A background task finished.' }) }
+        msgs.push({ r: 'u', x });
+      };
       if (typeof c === 'string') { if (!/^<(command|local-command|system)/.test(c)) put(c) }
-      else if (Array.isArray(c)) for (const b of c) { if (b.type === 'text' && !/^<(command|system)/.test(b.text)) put(b.text) }
+      else if (Array.isArray(c)) for (const b of c) { if (b.type === 'text' && !/^<(command|local-command|system)/.test(b.text)) put(b.text) }
     } else if (o.type === 'assistant' && Array.isArray(c)) {
       for (const b of c) {
         if (b.type === 'text' && b.text.trim()) msgs.push({ r: 'a', x: b.text });
