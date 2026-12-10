@@ -84,3 +84,15 @@ in, Pillow, and `img2webp` (libwebp) for the recordings.
 
 The stand-ins never call a real agent. The permission question in the collision session is drawn by `agent.py`;
 answering yes makes it add two turns to that conversation, the way Claude Code would.
+
+## Checks
+
+```sh
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/mention.js
+```
+
+`mention.js` checks the `#` session mentions on the same example world: the list, picking with keys and the mouse,
+`#<id>`, the chips, what goes out after a rename, and that nothing reaching SI's agent starts with `#`, `/`, `@` or
+`!`. The stand-ins write what reached their input to the conversation, so it reads there what really arrived. It
+prints `SI_TEST> {...}` with every check, and `fail` lists the ones that didn't pass. `SI_SHOTS_OUT` keeps its
+pictures out of `docs/`.

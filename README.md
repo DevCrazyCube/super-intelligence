@@ -49,6 +49,7 @@ SI runs on your machine and keeps everything there. It is a Linux app, made and 
 SI is the main agent: Claude Code, running in `~/.agents/si/main`, able to read your projects, with one command of
 its own, `si`, to see and steer the other sessions. It answers in the SI tab, and the conversation
 carries on across restarts until you start a new one. Paste a screenshot into its box with Ctrl+V and it can see it.
+Type `#` in its box to point at a session: pick one from the list and SI gets its title, project and id.
 
 <img src="docs/paint-dark.webp" alt="A pointer drawn through SI's box in a figure of eight: the pink and violet paint swirls after it, a quick swipe pushes it back the other way, and it slowly settles into marble again while SI floats above" width="100%">
 

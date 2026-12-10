@@ -181,9 +181,10 @@ APP&&APP.onSpot&&APP.onSpot({ask:(q,f)=>mainAsk(q,(f||[]).map(x=>({n:'Pasted ima
   act:(a,v)=>{if(a==='steps'){const k=+v;MAIN.open.has(k)?MAIN.open.delete(k):MAIN.open.add(k);paintMain()}else if(a==='mnew'){SPOT.u=0;mainNew()}else if(a==='all'){SPOT.all=true;spotPush()}else if(a==='stop')mainStop();else if(a==='choose')choose(MAIN,+v)}});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function mainAsk(q,att){q=(q||'').trim();const own=!att;att=att||MAIN.att;if(!q&&!att.length)return;if(MAIN.wait){toast('SI is still answering. Stop it, or wait a moment.');return}
-  const box=$('#mq');if(box&&own){box.value='';st.mq='';size(box,240)}
-  const full=[q,refsOf(att)].filter(Boolean).join(' ');
-  const img=att.filter(a=>a.img).map(srcOf);MAIN.msgs=[...MAIN.msgs,{...Um(q),img}];MAIN.pimg=img;if(own){MAIN.att=[];paintAtt(MAIN)}
+  const box=$('#mq');if(box&&own){box.value='';st.mq='';size(box,240);mnPaint(box)}
+  // mentions spelled out with the sessions' current titles; nothing that reaches Claude Code starts with # / @ or !
+  const qx=q?mnExpand(q,own?'mq':''):'',refs=refsOf(att),full=mnSafe(qx?[qx,refs].filter(Boolean).join(' '):'Attached: '+refs);
+  const img=att.filter(a=>a.img).map(srcOf);MAIN.msgs=[...MAIN.msgs,{...Um(qx),img}];MAIN.pimg=img;if(own){MAIN.att=[];paintAtt(MAIN)}
   MAIN.wait=true;MAIN.pq=full;MAIN.shown=true;paintMain();
   if(APP)return mainReal(full);
   const {steps,text,after}=brain(q);
@@ -370,7 +371,7 @@ const sum=g=>{const run=g.find(m=>m.run);if(run)return `Running ${run.x}, ${run.
   if(c.Read)pr.push(`read ${n(c.Read,'file')}`);if(c.Search)pr.push(`searched ${c.Search>1?c.Search+' times':'once'}`);if(ed)pr.push(`edited ${n(ed,'file')}`);if(c.Ran)pr.push(`ran ${n(c.Ran,'command')}`);
   const other=Object.keys(c).filter(k=>!['Read','Search','Edit','Create','Ran',...MEMK].includes(k));if(other.length)pr.push(`used ${other.join(', ')}`);const t=pr.join(', ');return t.charAt(0).toUpperCase()+t.slice(1)};
 const stp=m=>`<div class="stp"><span class="v">${esc(m.k)}</span>${m.mem==='remember'||m.mem==='forget'?`<span class="nt">${esc(m.x)}</span>`:`<code>${esc(m.x)}</code>`}${m.d?`<span class="m">${esc(m.d)}</span>`:''}${m.o?`<pre>${esc(m.o)}</pre>`:''}</div>`;
-function msgH(s,m){if(m.r==='u'){const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>`<img src="${esc(u)}" alt="Image you sent" loading="lazy">`).join('')}</div>`:''}${esc(x)}</div>`}
+function msgH(s,m){if(m.r==='u'){const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>`<img src="${esc(u)}" alt="Image you sent" loading="lazy">`).join('')}</div>`:''}${mnShow(esc(x))}</div>`}
   if(m.r==='a')return `<div class="ma${m.live?' live':''}">${md(m.x)}${m.live?'<span class="caret"></span>':''}</div>`;
   if(m.r==='p')return m.done?`<div class="done">${ic('check')}<span>${DONE[m.done]} <code>${esc(m.x)}</code></span></div>`:`<div class="ask"><h3><span class="dot nd"></span>Allow ${AG[s.ag].n} to run this command?</h3><pre class="cmd">${esc(m.x)}</pre>${m.why?`<p>${esc(m.why)}</p>`:''}<div class="acts"><button class="btn pri" data-a="perm" data-v="allow">Allow</button><button class="btn" data-a="perm" data-v="always">Always allow in ${esc(PJ[s.p].n)}</button><button class="btn gh" data-a="perm" data-v="deny">Deny</button></div></div>`;
   if(m.r==='q')return `<div class="ma">${md(m.x)}</div>${m.done?'':`<div class="opts">${m.o.map((o,i)=>`<button class="btn" data-a="ans" data-v="${i}">${esc(o)}</button>`).join('')}</div>`}`;
@@ -487,7 +488,7 @@ function firstFile(n,d=0){if(!n||d>4)return null;const k=kids(n);const f=k.find(
 const TC={'Next.js':'npx tsc --noEmit','Vite':'npm run build','Node':'npm test','Python':'pytest -q','C#':'dotnet build','Rust':'cargo test','Ruby on Rails':'bundle exec rspec','Unity':'git status','Shell scripts':'shellcheck *.sh'};
 function reply(s,t){const p=PJ[s.p],gf=firstFile(p.node)||'README.md',yes=/^(y|yes|ok|okay|go|sure|do it|go ahead|please)\b/i.test(t.trim());
   return [Tm('Search',yes?p.n:kw(t),'3 matches'),Tm('Edit',gf,'+12 −4'),{r:'f',files:[F(gf,12,4,null)]},Tm('Ran',TC[p.stack]||'make test','passed'),A(yes?`Done. I changed \`${gf}\` and the checks pass. The diff is under Changes.`:`Done with “${shorten(t)}”. I changed \`${gf}\` and the checks still pass. The diff is under Changes.`)]}
-function send(s,text){text=text.trim();if(!text&&!s.att.length)return false;
+function send(s,text){text=mnExpand(text.trim(),'s:'+s.id);if(!text&&!s.att.length)return false;
   if(ended(s)){const refs=s.att.map(a=>'@'+(/\s/.test(a.p)?`"${a.p}"`:a.p)).join(' ');s.att=[];s.draft='';text=[text,refs].filter(Boolean).join(' ');addPend(s,text);revive(s,text);paintSession(s);return true}
   if(s.real){const refs=s.att.map(a=>'@'+(/\s/.test(a.p)?`"${a.p}"`:a.p)).join(' ');text=[text,refs].filter(Boolean).join(' ');const p=addPend(s,text);
     const fail=x=>{if(!p)return;p.err=/session|server/i.test(x)?'Its terminal is gone.':String(x);paintSession(s)};
@@ -932,7 +933,7 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   }});
 document.addEventListener('focusout',e=>{if(e.target.id==='sren'&&st.ren)renEnd(true);if(e.target.id==='fren'&&fm.ren)opRename(fm.ren,e.target.value);if(e.target.id==='fpath'&&fm.pedit){setTimeout(()=>{if(fm.pedit&&document.activeElement?.id!=='fpath'){fm.pedit=false;fmPaint()}},150)}});
 document.addEventListener('keydown',e=>{const t=e.target;
-  if((t.id==='mq'||t.classList?.contains('ci'))&&sgKey(e))return;
+  if((t.id==='mq'||t.classList?.contains('ci'))&&(sgKey(e)||mnKey(e)))return;
   if(SD&&SD.on&&e.key==='Escape'){sdEnd(null);return}
   if(t.classList?.contains('ni')){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();t.form.requestSubmit()}else if(e.key==='Escape'){e.preventDefault();memDone()}return}
   if(t.id==='sren'){if(e.key==='Enter'&&!e.isComposing){e.preventDefault();renEnd(true,true)}else if(e.key==='Escape'){e.preventDefault();renEnd(false,true)}return}
@@ -946,15 +947,15 @@ document.addEventListener('keydown',e=>{const t=e.target;
   if(!open&&inFM()&&!t.closest('.launch')&&e.key==='F5'&&APP){e.preventDefault();refresh();return}
   if(!open&&inFM()&&(t===document.body||t.closest('#fm'))&&fmKey(e))return;
   if(e.key==='Escape'){closeModal();document.body.classList.remove('nav');shown().forEach(x=>{if(x.menu){x.menu=false;paintSession(x)}});return}
-  if(t.classList?.contains('ci')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(send(paneS(t),t.value)){t.value='';size(t)}}
+  if(t.classList?.contains('ci')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(send(paneS(t),t.value)){t.value='';size(t);mnPaint(t)}}
   else if(t.id==='mq'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();mainAsk(t.value)}
   else if(t.id==='nsq'&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();createSess()}
   else if(t.classList?.contains('ti')&&e.key==='Enter')termEnter(paneS(t),t);
   else if(t.id==='pkq'){if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();pkMove(e.key==='ArrowDown'?1:-1)}else if(e.key==='Enter'){e.preventDefault();const p=PK.L[PK.i];if(p)pickProj(p.id)}else if(e.key==='Tab')closePicker()}
   else if(t.id==='rq'&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const b=$$('#rlist .rr');if(!b.length)return;let i=b.findIndex(x=>x.dataset.v===st.rsel);i=i<0?0:(i+(e.key==='ArrowDown'?1:-1)+b.length)%b.length;b[i].click();b[i].scrollIntoView({block:'nearest'})}});
 document.addEventListener('input',e=>{const t=e.target;
-  if(t.classList?.contains('ci')){const s=paneS(t);if(s)s.draft=t.value;size(t);sgUpd(t)}
-  else if(t.id==='mq'){st.mq=t.value;size(t,240);sgUpd(t)}
+  if(t.classList?.contains('ci')){const s=paneS(t);if(s)s.draft=t.value;size(t);sgUpd(t);mnUpd(t,e)}
+  else if(t.id==='mq'){st.mq=t.value;size(t,240);sgUpd(t);mnUpd(t,e)}
   else if(t.id==='sq'){st.sq=t.value;$('#skr').innerHTML=skrows()}
   else if(t.classList?.contains('ni'))nsize(t);
   else if(t.id==='pkq'){PK.i=0;pkRender()}

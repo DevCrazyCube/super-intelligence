@@ -39,7 +39,7 @@ def app():
     os.makedirs(os.path.join(dst, 'vendor'), exist_ok=True)
     for f in os.listdir(os.path.join(UI, 'vendor')):
         shutil.copy(os.path.join(UI, 'vendor', f), os.path.join(dst, 'vendor', f))
-    for f in ('index.html', 'buddy.html', 'spot.html', 'spot.js', 'shade.html', 'shade.js', 'style.css', 'pace.js', 'motion.js', 'mascot.js', 'paint.js', 'icons.js', 'base.js', 'fm.js', 'app.js'):
+    for f in ('index.html', 'buddy.html', 'spot.html', 'spot.js', 'shade.html', 'shade.js', 'style.css', 'pace.js', 'motion.js', 'mascot.js', 'paint.js', 'icons.js', 'base.js', 'fm.js', 'mention.js', 'app.js'):
         h = read(f)
         if f == 'index.html':
             h = re.sub(r'<!--DEMO-->.*?<!--/DEMO-->\n?', '', h)
