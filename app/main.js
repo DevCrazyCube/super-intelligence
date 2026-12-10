@@ -463,9 +463,24 @@ ipcMain.handle('tmux:start', async (_e, o) => {
   if (typeof id !== 'string' || !TNAME.test(name || '') || !absOk(cwd) || !Array.isArray(args)) return err('Bad session');
   if (!(await exists(cwd))) return { error: `${cwd.replace(HOME, '~')} doesn't exist.` };
   if (!(await run('tmux', ['has-session', '-t', '=' + name])).code) return { ok: true, existed: true };
-  const r = await run('tmux', ['new-session', '-d', '-s', name, '-c', cwd, '-x', String(Math.max(40, cols | 0)), '-y', String(Math.max(10, rows | 0)), '-e', `SI_SESSION=${id}`, '-e', `SI_CTL=${CTL}`, ...(args.length ? [quote(args)] : [])], { env: tenv() });
+  const r = await run('tmux', ['new-session', '-d', '-s', name, '-c', cwd, '-x', String(Math.max(40, cols | 0)), '-y', String(Math.max(10, rows | 0)), '-e', `SI_SESSION=${id}`, '-e', `SI_CTL=${CTL}`, '-e', 'COLORTERM=truecolor', ...(args.length ? [quote(args)] : []), ...siLook(name)], { env: tenv() });
   if (r.code) return { error: (r.err || r.out).trim() || "tmux couldn't start the session." };
   tmKick(); return { ok: true };
+});
+// how SI's own sessions look in its terminal, set on each session alone so the rest of your tmux keeps its settings: no
+// status bar (SI shows the session's name and folder itself), and tmux's history view in SI's colours, not yellow
+const siLook = name => /^si-/.test(name) ? [';', 'set-option', '-t', `=${name}:`, 'status', 'off',
+  ';', 'set-option', '-w', '-t', `=${name}:`, 'mode-style', 'bg=#3b3452,fg=#f6f3fb',
+  ';', 'set-option', '-w', '-t', `=${name}:`, 'copy-mode-position-style', 'fg=#8a849a,bg=default'] : [];
+// the wheel in SI's terminal: back through tmux's history (n < 0), forward again (n > 0), or out of it (0). Scrolling
+// forward to the end leaves the history by itself
+ipcMain.handle('tmux:scroll', async (_e, name, n) => {
+  if (!TNAME.test(name || '') || typeof n !== 'number') return err('Bad session');
+  const t = `=${name}:`, k = String(Math.min(400, Math.abs(n | 0)));
+  if (n < 0) await run('tmux', ['copy-mode', '-e', '-t', t, ';', 'send-keys', '-t', t, '-X', '-N', k, 'scroll-up']);
+  else if (n > 0) await run('tmux', ['send-keys', '-t', t, '-X', '-N', k, 'scroll-down']);
+  else await run('tmux', ['send-keys', '-t', t, '-X', 'cancel']);
+  return { ok: true };
 });
 // type a message and press Enter; several lines go in as one paste, so they arrive whole
 ipcMain.handle('tmux:send', async (_e, name, text, enter = true) => {
@@ -607,7 +622,9 @@ ipcMain.handle('pty:spawn', async (_e, o) => {
   if (!attach && !(await exists(cwd))) return { error: `${cwd.replace(HOME, '~')} doesn't exist.` };
   const sh = process.env.SHELL || '/bin/bash';
   let argv = args.length ? args : [sh, '-l'];
-  if (tmux) argv = attach ? ['tmux', 'attach-session', '-t', '=' + tmux] : ['tmux', 'new-session', '-A', '-s', tmux, '-c', cwd, '-e', `SI_SESSION=${id}`, '-e', `SI_CTL=${CTL}`, ...(args.length ? [quote(args)] : [])];
+  // -T RGB: this connection shows true colour, so Claude Code's colours come through as they are, not rounded to 256
+  if (tmux && attach) { const l = siLook(tmux); if (l.length) await run('tmux', l.slice(1)) }
+  if (tmux) argv = attach ? ['tmux', '-T', 'RGB', 'attach-session', '-t', '=' + tmux] : ['tmux', '-T', 'RGB', 'new-session', '-A', '-s', tmux, '-c', cwd, '-e', `SI_SESSION=${id}`, '-e', `SI_CTL=${CTL}`, '-e', 'COLORTERM=truecolor', ...(args.length ? [quote(args)] : []), ...siLook(tmux)];
   const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', SI_SESSION: id, SI_CTL: CTL };
   for (const k of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_IS_DEV', 'ELECTRON_FORCE_IS_PACKAGED', 'CHROME_DESKTOP', 'GOOGLE_API_KEY']) delete env[k];
   const child = spawn('python3', ['-I', path.join(__dirname, 'ptyhost.py'), String(cols), String(rows), cwd, '--', ...argv], { cwd, env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });

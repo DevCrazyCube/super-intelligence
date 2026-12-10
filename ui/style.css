@@ -24,7 +24,7 @@
 --surf:light-dark(rgb(255 255 255/.52),rgb(46 42 58/.42));--sunk:light-dark(rgb(30 26 41/.05),rgb(255 255 255/.05));--hov:light-dark(rgb(30 26 41/.06),rgb(255 255 255/.07));
 --line:light-dark(rgb(30 26 41/.09),rgb(255 255 255/.08));--line2:light-dark(rgb(30 26 41/.15),rgb(255 255 255/.13));
 --sel:light-dark(rgb(106 79 211/.14),rgb(171 151 255/.18));--selb:light-dark(rgb(106 79 211/.32),rgb(171 151 255/.36));
---termbg:rgb(12 10 18/calc(var(--ga) + .06));--pop:light-dark(rgb(250 249 253/.82),rgb(32 29 42/.8))}
+--termbg:light-dark(rgb(26 23 34/.9),rgb(12 10 18/calc(var(--ga) + .06)));--pop:light-dark(rgb(250 249 253/.82),rgb(32 29 42/.8))}
 :root[data-glass] body{background:transparent}
 :root[data-glass] #mainw{background:var(--bg)}
 :root[data-glass] .fmbar,:root[data-glass] .places,:root[data-glass] .fmi{background:transparent}
@@ -283,8 +283,8 @@ p code,li code,.ma code,.mu code,.done code,.tile code,.hint code{font-size:.88e
 .send .ic{width:16px;height:16px;stroke-width:1.8}
 .att{display:flex;flex-wrap:wrap;gap:6px}
 .att:not(:empty){margin-bottom:8px}
-.term{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--termbg);color:#d9d4e6;font:500 13px/1.65 var(--mono)}
-.tbar{display:flex;justify-content:space-between;gap:16px;padding:8px 24px;color:#8a849a;border-bottom:1px solid #26222e;white-space:nowrap;overflow:hidden}
+.term{flex:1;min-height:0;display:flex;flex-direction:column;margin:12px 16px 16px;border:1px solid rgb(255 255 255/.07);border-radius:14px;overflow:hidden;background:var(--termbg);color:#d9d4e6;font:500 13px/1.65 var(--mono)}
+.tbar{display:flex;justify-content:space-between;gap:16px;padding:10px 16px 0;color:#6f6982;font-size:12px;white-space:nowrap;overflow:hidden}
 .tout{flex:1;overflow:auto;padding:16px 24px;white-space:pre-wrap;overflow-wrap:anywhere}
 .tout .tp,.tout .u{color:#f6f3fb}
 .tout .t{color:#b3adc2}
@@ -293,7 +293,12 @@ p code,li code,.ma code,.mu code,.done code,.tile code,.hint code{font-size:.88e
 .tin{display:flex;align-items:center;gap:10px;padding:10px 24px 14px;border-top:1px solid #26222e}
 .tin input{flex:1;min-height:30px;border:0;outline:0;background:transparent;color:#f6f3fb;font:inherit}
 .tin input::placeholder{color:#5f5970}
-.xt{flex:1;min-height:0;padding:10px 0 4px 14px}
+.xt{flex:1;min-height:0;padding:8px 6px 10px 16px}
+/* inside tmux the history is tmux's, so xterm keeps none and needs no scrollbar */
+.xt.tm{padding-right:16px}
+/* xterm's own stylesheet paints the viewport black; the pane's colour shows through instead */
+.xt .xterm .xterm-viewport{background-color:transparent}
+.xt.tm .xterm-viewport{overflow-y:hidden}
 .chg{flex:1;min-height:0;overflow:auto;padding:24px}
 /* a session whose terminal is gone */
 .tend{flex:1;min-height:0;display:grid;place-items:center}

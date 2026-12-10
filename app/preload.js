@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('si', {
   onLook: cb => ipcRenderer.on('look', (_e, l) => cb(l)),
   tmuxList: () => inv('tmux:list'),
   tmux: {
-    start: o => inv('tmux:start', o), send: (name, text, enter) => inv('tmux:send', name, text, enter), keys: (name, key) => inv('tmux:keys', name, key),
+    start: o => inv('tmux:start', o), send: (name, text, enter) => inv('tmux:send', name, text, enter), keys: (name, key) => inv('tmux:keys', name, key), scroll: (name, n) => inv('tmux:scroll', name, n),
     kill: name => inv('tmux:kill', name), choose: (name, i, label) => inv('tmux:choose', name, i, label), info: () => inv('tmux:info'), watch: list => ipcRenderer.send('tmux:watch', list),
     onState: cb => ipcRenderer.on('tmux:state', (_e, st) => cb(st)),
   },

@@ -81,6 +81,9 @@ read from the agent's own transcript, so it is what the agent actually did: mess
 into one line (*Read 2 files, searched once*) that opens to show them. Replies go to the agent's terminal. The paperclip attaches files and folders from the file
 manager, and `/` suggests the agent's own commands (`/compact`, `/model` and the rest).
 
+In the Terminal tab the wheel scrolls back through the session's history. Ctrl+Shift+C and Ctrl+Shift+V copy and
+paste, and Ctrl+C copies when text is selected. Ctrl+V still goes to the agent, so Claude Code can paste a screenshot.
+
 ### Answering from the chat
 
 <table>
