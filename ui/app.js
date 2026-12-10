@@ -57,6 +57,7 @@ const R=()=>{const h=location.hash.slice(1)||'home';
   if(h.startsWith('project-')&&PJ[h.slice(8)])return {v:'project',p:PJ[h.slice(8)],tab:'files'};
   if(h.startsWith('file-')&&FK.find(f=>f.k===h.slice(5)))return {v:'file',f:FK.find(f=>f.k===h.slice(5)),tab:'agents'};
   if(h==='skills')return {v:'skills',tab:'agents'};
+  if(h==='memory')return {v:'memory',tab:'agents'};
   if(h==='projects')return {v:'files',tab:'files'};
   if(TABS.some(t=>t[0]===h))return {v:h,tab:h};
   return {v:'home',tab:'home'}};
@@ -85,10 +86,10 @@ function side(){const r=R(),nn=S.filter(needs).length;
   if(seen.size)$('#slist').querySelectorAll('a.nr').forEach(a=>{if(!seen.has(a.getAttribute('href')))M.slideIn(a.parentNode)})}
   M.ind($('#nav'));M.ind($('#slist'));
   $('#sfoot').innerHTML=`<button class="nr" data-a="settings">${ic('tune')}Settings</button>`+(APP?`<p>SI ${esc(APP.version)} on ${esc(APP.host||'this machine')}</p>`:`<div class="use">${logo('claude')}<span>Claude</span><span class="num">62%</span><div class="bar"><i style="width:62%"></i></div></div><div class="use">${logo('codex')}<span>Codex</span><span class="num">41%</span><div class="bar"><i style="width:41%"></i></div></div><p>Of each 5-hour limit, sample numbers. The sessions are scripted; the folders are yours.</p>`);
-  $('#ttl').textContent=r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='file'?r.f.rel:r.v==='skills'?'Skills':TABS.find(t=>t[0]===r.tab)[1]}
+  $('#ttl').textContent=r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='file'?r.f.rel:r.v==='skills'?'Skills':r.v==='memory'?'Memory':TABS.find(t=>t[0]===r.tab)[1]}
 
 const hdr=o=>`${o.back?`<a class="back" href="#${o.back[0]}">${ic('back')}${o.back[1]}</a>`:''}<header class="ph"><div><h1>${o.t}</h1>${o.sub?`<p class="sub">${o.sub}</p>`:''}</div>${o.act?`<div class="acts">${o.act}</div>`:''}</header>`;
-const ING={Read:'Reading',Edit:'Editing',Create:'Creating',Search:'Searching',Ran:'Running',Write:'Writing',Bash:'Running',Grep:'Searching',Glob:'Searching'};
+const ING={Recalled:'Recalling',Remembered:'Remembering',Forgot:'Forgetting',Read:'Reading',Edit:'Editing',Create:'Creating',Search:'Searching',Ran:'Running',Write:'Writing',Bash:'Running',Grep:'Searching',Glob:'Searching'};
 function aside(s){if(s.st==='approve')return s.real?'Asking in the terminal':'Needs approval';if(s.st==='reply')return 'Waiting for your reply';if(s.st==='done')return 'Done';
   if(s.st==='review'){const a=s.files.reduce((t,f)=>t+f.a,0),d=s.files.reduce((t,f)=>t+f.d,0);return `${s.files.length} file${s.files.length>1?'s':''} <span class="pl">+${a}</span> <span class="mi">−${d}</span>`}
   if(s.real)return s.ag==='shell'?'Terminal open':'Running';
@@ -274,8 +275,8 @@ V.project=r=>fmH();
 let SK=[],LK={cl:false,cx:false},HUB=[];
 function initAgentsDemo(){SK=SKD.map(([n,tok,d])=>({n,tok,d,aws:/aws|amazon/.test(n),cl:!MISS.includes(n)?'copy':null,cx:null}));
   HUB=Object.keys(HUB_FILES).map(rel=>({rel,txt:HUB_FILES[rel],sample:1,d:{'AGENTS.md':'Global instructions for every agent','mcp.json':'MCP servers, written into each tool’s config','prompts/review-branch.md':'Saved prompt','prompts/write-tests.md':'Saved prompt','memory/machine.md':'Shared memory','memory/preferences.md':'Shared memory'}[rel]}));
-  FK=HUB.map((f,i)=>({...f,k:'f'+i}))}
-async function initAgentsApp(){const [s,h]=await Promise.all([APP.skills(),APP.hubFiles()]);
+  FK=HUB.map((f,i)=>({...f,k:'f'+i}));initMemory()}
+async function initAgentsApp(){const [s,h]=await Promise.all([APP.skills(),APP.hubFiles(),initMemory()]);
   SK=(s.skills||[]).map(x=>({n:x.name,tok:x.tokens,d:x.desc,aws:/aws|amazon/.test(x.name),cl:x.claude,cx:x.codex}));
   HUB=(h.files||[]).map(f=>({rel:f.rel,size:f.size,d:f.size!=null?KiB(f.size):''}));FK=HUB.map((f,i)=>({...f,k:'f'+i}))}
 const tok=k=>SK.filter(x=>x[k]).reduce((t,x)=>t+x.tok,0);
@@ -287,6 +288,7 @@ V.agents=()=>{const cl=SK.filter(x=>x.cl).length,cx=SK.filter(x=>x.cx).length,mi
   return `<div class="page">${hdr({t:'Agents',sub:'~/.agents holds the instructions, skills and settings every agent reads. Each tool links to it, so one change reaches all of them.'})}
 <section class="sec first"><div class="sh"><h2>Tools</h2></div><div class="box">${toolRow('cl','claude','Claude Code',clState,st.tools.claude?linkBtn('cl',LK.cl||!miss('cl')):'')}${toolRow('cx','codex','Codex',cxState,st.tools.codex?linkBtn('cx',LK.cx||!miss('cx')):'')}${toolRow('gm','gemini','Gemini CLI',st.tools.gemini?'Installed. Gemini reads GEMINI.md, which SI can point at AGENTS.md.':'Not installed','')}</div></section>
 <section class="sec"><div class="sh"><h2>Skills</h2><button class="lk" data-a="addskill" style="margin-left:auto">${ic('plus')}Add skill</button></div><div class="box"><a class="row" href="#skills"><div class="rm"><b>${SK.length} skills</b><small>${SK.filter(x=>x.aws).length} are for AWS. Claude loads about ${tok('cl').toLocaleString('en')} tokens of their descriptions into every session.</small></div>${ic('chev','chev')}</a></div></section>
+<section class="sec"><div class="sh"><h2>Memory</h2></div><div class="box"><a class="row" href="#memory"><div class="rm"><b>${memLine()}</b><small>${memN()?`Kept in ${esc(MEM.dir)}. ${MEM.share?'Every agent reads them.':'Only SI reads them.'}`:'SI keeps what it learns about how you work and about each project.'}</small></div>${ic('chev','chev')}</a></div></section>
 <section class="sec"><div class="sh"><h2>Files</h2>${HUB.some(f=>f.sample)?'<span>Samples of what SI keeps here</span>':''}</div><div class="box">${FK.length?FK.map(f=>`<a class="row" href="#file-${f.k}">${fileIco(f.rel)}<div class="rm"><b class="mono">${esc(f.rel)}</b><small>${esc(f.d||'')}</small></div>${ic('chev','chev')}</a>`).join(''):`<div class="empty"><b>No hub files yet</b><p>Create AGENTS.md and every agent SI starts will read it.</p><p><button class="btn" data-a="mkhub">Create AGENTS.md</button></p></div>`}</div></section></div>`};
 const skrows=()=>{const q=st.sq.toLowerCase(),L4=SK.filter(x=>(st.sf==='all'||(st.sf==='aws')===x.aws)&&(x.n+x.d).toLowerCase().includes(q));
   const t=(x,k,l)=>`<span class="tg-c"><button class="tg" data-a="tg" data-v="${esc(x.n)}" data-k="${k}" aria-pressed="${!!x[k]}" aria-label="${esc(x.n)} for ${l}"${APP&&x[k]==='copy'?' disabled title="A separate copy; remove it from the tool folder to link it"':''}></button></span>`;
@@ -297,6 +299,55 @@ V.skills=()=>`<div class="page">${hdr({back:['agents','Agents'],t:'Skills',sub:`
 <div class="box split" id="skb">${budget()}</div>
 <div class="ctrl" style="margin-top:24px"><input class="inp" id="sq" type="search" placeholder="Filter skills" aria-label="Filter skills" value="${esc(st.sq)}"><div class="seg" role="group" aria-label="Show">${[['all','All'],['aws','AWS'],['other','Other']].map(([k,l])=>`<button class="${st.sf===k?'on':''}" data-a="sf" data-v="${k}" aria-pressed="${st.sf===k}">${l}</button>`).join('')}</div></div>
 <div class="box" id="skr">${skrows()}</div><p class="hint" style="margin-top:12px">Names and sizes come from ~/.agents/skills on this machine. Tokens are estimated as description length divided by four.</p></div>`;
+/* memory: what SI has learned about how you work (you.md) and about each project, in ~/.agents/si/memory. SI adds to
+   it as it works; here you read it, change a note, delete one or add your own. The files can change underneath (SI,
+   or si remember in a terminal): the page follows, except while you're writing a note */
+let MEM={you:[],projects:[],share:false,dir:'~/.agents/si/memory'};
+async function initMemory(){if(!APP){if(typeof MEMD!=='undefined'&&!MEM.demo)MEM={share:false,dir:'~/.agents/si/memory',...structuredClone(MEMD),demo:1};return}
+  const r=await APP.memory.list();if(r&&!r.error)MEM=r}
+const memN=()=>MEM.you.length+MEM.projects.reduce((t,p)=>t+p.notes.length,0);
+const nof=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+const memLine=()=>{const n=MEM.you.length,m=MEM.projects.length;return n||m?`${nof(n,'note')} about you and ${nof(m,'project')}`:'No notes yet'};
+const mday=d=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(d||'');return m?`${+m[3]} ${MON[+m[2]-1]}${+m[1]!==new Date().getFullYear()?' '+m[1]:''}`:''};
+const memOf=p=>p?MEM.projects.find(x=>x.n===p)?.notes||[]:MEM.you;
+// a note is known by its line, not its place: the file may have changed since the page was drawn
+const nkey=x=>x.raw??x.x;
+const memAt=(p,k)=>memOf(p).findIndex(x=>nkey(x)===k);
+const editing=(p,k)=>!!st.medit&&st.medit.p===p&&st.medit.k===k;
+const noteEd=(p,k,x)=>`<form class="row note ed" data-p="${esc(p)}"><textarea class="ni" rows="1" aria-label="${k==null?'New note':'Note'}" placeholder="One short fact, like: The physics tests need --release to show the bug.">${esc(x)}</textarea><div class="nact"><button type="button" class="btn gh" data-a="mcancel">Cancel</button><button class="btn pri">Save</button></div></form>`;
+const noteH=(p,x)=>{const k=nkey(x);if(editing(p,k))return noteEd(p,k,x.x);const meta=[mday(x.date),x.src].filter(Boolean).join(' · ');
+  return `<div class="row note" data-p="${esc(p)}" data-k="${esc(k)}"><div class="rm"><p class="nx">${esc(x.x)}</p>${meta?`<small>${esc(meta)}</small>`:''}</div><button class="ib" data-a="medit" aria-label="Change this note">${ic('pencil')}</button><button class="ib" data-a="mrm" aria-label="Delete this note">${ic('trash')}</button></div>`};
+const memGroup=(p,t,notes,first)=>`<section class="sec${first?' first':''}"><div class="sh"><h2>${esc(t)}</h2><button class="lk" data-a="madd" data-v="${esc(p)}" style="margin-left:auto">${ic('plus')}Add a note</button></div><div class="box">${notes.map(x=>noteH(p,x)).join('')}${editing(p,null)?noteEd(p,null,''):notes.length?'':'<div class="row"><p class="hint">No notes yet</p></div>'}</div></section>`;
+V.memory=()=>`<div class="page">${hdr({back:['agents','Agents'],t:'Memory',sub:'What SI knows about how you work and about each project.',
+  act:`<label class="shr">Share with every agent<button class="tg" data-a="mshare" aria-pressed="${!!MEM.share}" aria-describedby="mshh"></button></label>`})}
+${!memN()&&!editing('',null)?`<section class="sec first"><div class="box"><div class="empty"><b>Nothing kept yet</b><p>As SI works, it keeps short notes here: how you like things done, and the facts, decisions and gotchas of each project. Tell it to remember something, or add a note yourself.</p><p><button class="btn" data-a="madd" data-v="">Add a note about you</button></p></div></div></section>`
+  :memGroup('','You',MEM.you,1)+MEM.projects.map(p=>memGroup(p.n,p.n,p.notes)).join('')}
+<p class="hint" style="margin-top:20px">SI reads these before it answers. Plain text in ${esc(MEM.dir)}, a note to a line, never secrets. <span id="mshh">Share with every agent adds a line to ~/.agents/AGENTS.md telling Claude Code, Codex and the others to read the notes for their project.</span></p></div>`;
+// repaint in place, where you were. While you write a note the page holds still, and catches up once you're done
+function memPaint(force){const v=R().v;if(v!=='memory'&&v!=='agents')return;if(!force&&st.medit&&v==='memory'){st.memStale=1;return}
+  const y=main.scrollTop;main.innerHTML=V[v]();main.scrollTop=y;st.memStale=0}
+const nsize=t=>{t.style.height='auto';const h=t.scrollHeight+2;t.style.height=Math.min(h,200)+'px';t.style.overflowY=h>200?'auto':'hidden'};
+function memEdit(p,k){st.medit={p,k};memPaint(true);const t=$('#main .note.ed .ni');if(t){nsize(t);t.focus();t.setSelectionRange(t.value.length,t.value.length)}}
+function memDone(){st.medit=null;memPaint(true)}
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+async function memSave(f){const p=f.dataset.p,k=st.medit?.k,x=f.querySelector('.ni').value.replace(/\s+/g,' ').trim();
+  if(k!=null&&!x)return memDel(p,k);if(!x)return memDone();
+  const i=k==null?-1:memAt(p,k),old=memOf(p)[i];
+  if(k!=null&&!old){toast('That note changed meanwhile. Look again.');return memDone()}
+  if(old&&old.x===x)return memDone();
+  if(APP){const r=old?await APP.memory.edit(p,i,old.raw,x):await APP.memory.add(p,x);await initMemory();if(r.error)toast(r.error);else if(r.dup)toast('That note is already there')}
+  else if(old)old.x=x;else if(!memOf(p).some(n=>n.x===x)){if(p&&!MEM.projects.some(q=>q.n===p))MEM.projects.push({n:p,notes:[]});memOf(p).push({x,date:today(),src:'added by you'})}
+  memDone()}
+async function memDel(p,k){const i=memAt(p,k),x=memOf(p)[i];st.medit=null;if(!x)return memPaint(true);
+  let u=null;if(APP){const r=await APP.memory.remove(p,i,x.raw);await initMemory();if(r.error){toast(r.error);return memPaint(true)}u=r.undo}
+  else{memOf(p).splice(i,1);MEM.projects=MEM.projects.filter(q=>q.notes.length)}
+  memPaint(true);toast('Note deleted',{undo:async()=>{
+    if(APP){const r=await APP.memory.restore(p,i,x.raw,u);if(r.error)return toast(r.error);await initMemory()}
+    else{if(p&&!MEM.projects.some(q=>q.n===p))MEM.projects.push({n:p,notes:[]});memOf(p).splice(i,0,x)}
+    memPaint()}})}
+async function memShare(b){const on=!MEM.share;b.setAttribute('aria-pressed',on);
+  if(APP){const r=await APP.memory.share(on);if(r.error){b.setAttribute('aria-pressed',!on);return toast(r.error)}await initAgentsApp()}else MEM.share=on;
+  toast(on?'Every agent now reads these notes':'Only SI reads these notes now')}
 async function fileText(f){if(f.txt!=null)return f.txt;if(APP){const r=await APP.readText(APP.home+'/.agents/'+f.rel,1<<20);f.txt=r.text??'';return f.txt}return ''}
 const fbody=f=>st.edit?`<textarea id="fta" aria-label="Edit ${esc(f.rel)}" spellcheck="false">${esc(f.txt??'')}</textarea>`:`<pre>${esc(f.txt??'Loading…')}</pre>`;
 V.file=r=>{const f=r.f;if(f.txt==null)fileText(f).then(()=>{if(R().f===f)$('#fv').innerHTML=fbody(f)});
@@ -308,10 +359,17 @@ Object.assign(MAIN,mk({id:'main',t:'SI',ag:'claude',p:'home',main:true,st:'run',
 const shd=s=>{const p=PJ[s.p],nf=s.files.length;return `<div class="tt"><b>${logo(s.ag)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(s.t)}</span>${stDot(s)}</b><small>${AG[s.ag].n} in <a href="#project-${p.id}">${esc(s.cwd&&s.cwd!==p.path?s.cwd:p.n)}</a>${s.br?`, on <code>${esc(s.br)}</code>`:''}${s.wt?' in its own worktree':''}</small></div>
 <div class="seg" role="tablist" aria-label="View">${[['chat','Chat'],['term','Terminal'],['changes','Changes']].map(([k,l])=>s.ag==='shell'&&k==='chat'?'':`<button class="${s.tab===k?'on':''}" role="tab" aria-selected="${s.tab===k}" data-a="tab" data-v="${k}" aria-label="${l}">${k==='chat'?ic('chat'):k==='term'?ic('term'):ic('branch')}<span class="tl">${l}</span>${k==='changes'&&nf?` <span class="n">${nf}</span>`:''}</button>`).join('')}</div><button class="ib" data-a="menu" aria-label="More actions" aria-haspopup="menu">${ic('dots')}</button>${s.menu?`<div class="menu" role="menu">${s.br?`<button role="menuitem" data-a="copybr">${ic('branch')}Copy branch name</button>`:''}<button role="menuitem" data-a="go" data-v="project-${p.id}">${ic('folder')}Open in Projects</button>${s.grp?`<button role="menuitem" data-a="gout">${ic('open')}Take out of group</button>`:''}${s.st!=='done'?`<hr><button role="menuitem" class="mi" data-a="end">${ic('stop')}End session</button>`:''}</div>`:''}`};
 const DONE={allow:'Allowed',always:'Always allowed',deny:'Denied',auto:'Allowed automatically'};
-const sum=g=>{const run=g.find(m=>m.run);if(run)return `Running ${run.x}, ${run.d}`;const c={};g.forEach(m=>{const k={Bash:'Ran',Grep:'Search',Glob:'Search',Write:'Create',MultiEdit:'Edit'}[m.k]||m.k;c[k]=(c[k]||0)+1});const ed=(c.Edit||0)+(c.Create||0),n=(k,w)=>`${k} ${w}${k>1?'s':''}`,pr=[];
+// SI's memory commands, told apart from other commands: Recalled 3 notes, Remembered a note about pixel-garden
+const memSum=g=>{const pr=[],rc=g.filter(m=>m.k==='Recalled'),cnt=rc.map(m=>parseInt(m.d)).filter(n=>!isNaN(n)),n=cnt.reduce((t,x)=>t+x,0);
+  if(rc.length)pr.push(cnt.length?`recalled ${n?`${n} note${n>1?'s':''}`:'no notes'}`:'recalled notes');
+  for(const [k,v] of [['Remembered','remembered'],['Forgot','forgot']]){const ms=g.filter(m=>m.k===k);if(!ms.length)continue;const ab=[...new Set(ms.map(m=>m.d.replace(/,.*/,'')))];
+    pr.push(`${v} ${ms.length>1?ms.length+' notes':'a note'}${ab.length===1?' '+ab[0]:''}`)}
+  return pr};
+const MEMK=['Recalled','Remembered','Forgot'];
+const sum=g=>{const run=g.find(m=>m.run);if(run)return `Running ${run.x}, ${run.d}`;const c={};g.forEach(m=>{const k={Bash:'Ran',Grep:'Search',Glob:'Search',Write:'Create',MultiEdit:'Edit'}[m.k]||m.k;c[k]=(c[k]||0)+1});const ed=(c.Edit||0)+(c.Create||0),n=(k,w)=>`${k} ${w}${k>1?'s':''}`,pr=memSum(g);
   if(c.Read)pr.push(`read ${n(c.Read,'file')}`);if(c.Search)pr.push(`searched ${c.Search>1?c.Search+' times':'once'}`);if(ed)pr.push(`edited ${n(ed,'file')}`);if(c.Ran)pr.push(`ran ${n(c.Ran,'command')}`);
-  const other=Object.keys(c).filter(k=>!['Read','Search','Edit','Create','Ran'].includes(k));if(other.length)pr.push(`used ${other.join(', ')}`);const t=pr.join(', ');return t.charAt(0).toUpperCase()+t.slice(1)};
-const stp=m=>`<div class="stp"><span class="v">${esc(m.k)}</span><code>${esc(m.x)}</code>${m.d?`<span class="m">${esc(m.d)}</span>`:''}${m.o?`<pre>${esc(m.o)}</pre>`:''}</div>`;
+  const other=Object.keys(c).filter(k=>!['Read','Search','Edit','Create','Ran',...MEMK].includes(k));if(other.length)pr.push(`used ${other.join(', ')}`);const t=pr.join(', ');return t.charAt(0).toUpperCase()+t.slice(1)};
+const stp=m=>`<div class="stp"><span class="v">${esc(m.k)}</span>${m.mem==='remember'||m.mem==='forget'?`<span class="nt">${esc(m.x)}</span>`:`<code>${esc(m.x)}</code>`}${m.d?`<span class="m">${esc(m.d)}</span>`:''}${m.o?`<pre>${esc(m.o)}</pre>`:''}</div>`;
 function msgH(s,m){if(m.r==='u'){const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>`<img src="${esc(u)}" alt="Image you sent" loading="lazy">`).join('')}</div>`:''}${esc(x)}</div>`}
   if(m.r==='a')return `<div class="ma${m.live?' live':''}">${md(m.x)}${m.live?'<span class="caret"></span>':''}</div>`;
   if(m.r==='p')return m.done?`<div class="done">${ic('check')}<span>${DONE[m.done]} <code>${esc(m.x)}</code></span></div>`:`<div class="ask"><h3><span class="dot nd"></span>Allow ${AG[s.ag].n} to run this command?</h3><pre class="cmd">${esc(m.x)}</pre>${m.why?`<p>${esc(m.why)}</p>`:''}<div class="acts"><button class="btn pri" data-a="perm" data-v="allow">Allow</button><button class="btn" data-a="perm" data-v="always">Always allow in ${esc(PJ[s.p].n)}</button><button class="btn gh" data-a="perm" data-v="deny">Deny</button></div></div>`;
@@ -828,6 +886,11 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'undo':{const f=UNDO[v];delete UNDO[v];b.closest('.toast')?.remove();if(f)f()}break;
   case 'tg':{const x=SK.find(k=>k.n===v),k=b.dataset.k;if(APP){APP.toggleSkill(x.n,k==='cl'?'claude':'codex',!x[k]).then(r=>{if(r.error)return toast(r.error);x[k]=x[k]?null:'link';b.setAttribute('aria-pressed',!!x[k]);$('#skb').innerHTML=budget()});break}x[k]=x[k]?null:'link';b.setAttribute('aria-pressed',!!x[k]);$('#skb').innerHTML=budget()}break;
   case 'sf':st.sf=v;view();break;
+  case 'madd':memEdit(v,null);break;
+  case 'medit':{const n=b.closest('.note');memEdit(n.dataset.p,n.dataset.k)}break;
+  case 'mcancel':memDone();break;
+  case 'mrm':{const n=b.closest('.note');memDel(n.dataset.p,n.dataset.k)}break;
+  case 'mshare':memShare(b);break;
   case 'awsoff':SK.forEach(x=>{if(x.aws)x.cl=null});view();toast('AWS skills turned off for Claude Code');break;
   case 'link':if(APP){APP.linkSkills(v==='cl'?'claude':'codex').then(async r=>{if(r.error)return toast(r.error);await initAgentsApp();view();toast(`Linked ${r.linked} skill${r.linked===1?'':'s'} into ${v==='cl'?'Claude Code':'Codex'}`)});break}LK[v]=true;SK.forEach(x=>{if(!x[v])x[v]='link'});view();toast(`${v==='cl'?'Claude Code':'Codex'} linked`);break;
   case 'mkhub':APP.writeText(APP.home+'/.agents/AGENTS.md',AGENTS_MD).then(async r=>{if(r.error)return toast(r.error);await initAgentsApp();view();toast('AGENTS.md created')});break;
@@ -871,6 +934,7 @@ document.addEventListener('focusout',e=>{if(e.target.id==='sren'&&st.ren)renEnd(
 document.addEventListener('keydown',e=>{const t=e.target;
   if((t.id==='mq'||t.classList?.contains('ci'))&&sgKey(e))return;
   if(SD&&SD.on&&e.key==='Escape'){sdEnd(null);return}
+  if(t.classList?.contains('ni')){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();t.form.requestSubmit()}else if(e.key==='Escape'){e.preventDefault();memDone()}return}
   if(t.id==='sren'){if(e.key==='Enter'&&!e.isComposing){e.preventDefault();renEnd(true,true)}else if(e.key==='Escape'){e.preventDefault();renEnd(false,true)}return}
   if(t.matches?.('#slist a.nr[data-s]')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!$('#modal').classList.contains('on')){const s=SS[t.dataset.s];
     if(e.key==='F2'){e.preventDefault();renStart(s);return}if(e.key==='Delete'){e.preventDefault();delAsk(s);return}}
@@ -892,6 +956,7 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.classList?.contains('ci')){const s=paneS(t);if(s)s.draft=t.value;size(t);sgUpd(t)}
   else if(t.id==='mq'){st.mq=t.value;size(t,240);sgUpd(t)}
   else if(t.id==='sq'){st.sq=t.value;$('#skr').innerHTML=skrows()}
+  else if(t.classList?.contains('ni'))nsize(t);
   else if(t.id==='pkq'){PK.i=0;pkRender()}
   else if(t.id==='rq'){st.rq=t.value;st.rsel=null;const g=$('#rgo');if(g)g.disabled=true;$('#rlist').innerHTML=resRows();if(isId(t.value.trim())){const f=$('#rlist .rr');if(f)f.click()}}
   else if(t.id==='skn'){const v=t.value.trim();$('#sknp').textContent=v||'release-notes'}
@@ -909,8 +974,8 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.id==='nsp'){$('#nsw').innerHTML=wsOpts(t.value);const q=$('#nsq').value;if(q&&$('#nsb'))$('#nsb').value='agent/'+slug(q)}
   else if(t.id==='nswt'){$('#nsb').hidden=!t.checked;$('#nsw .hint').hidden=!t.checked}
   else if(t.name==='ag'){M.seg(t.closest('.seg'));const sh=t.value==='shell';$('#nsl').textContent=sh?'First command':'First message';$('#nsq').placeholder=sh?'For example git status':'What should it do?'}});
-document.addEventListener('submit',e=>{const f=e.target.id;if(f==='nsf'){e.preventDefault();createSess()}else if(f==='mf'){e.preventDefault();MAIN.wait?mainStop():mainAsk($('#mq').value)}else if(f==='skf'){e.preventDefault();skSubmit()}else if(f==='setf'){e.preventDefault();closeModal()}});
-document.addEventListener('dblclick',e=>{const r=e.target.closest('#rlist .rr');if(r){st.rsel=r.dataset.v;createSess();return}
+document.addEventListener('submit',e=>{if(e.target.classList?.contains('note')){e.preventDefault();memSave(e.target);return}const f=e.target.id;if(f==='nsf'){e.preventDefault();createSess()}else if(f==='mf'){e.preventDefault();MAIN.wait?mainStop():mainAsk($('#mq').value)}else if(f==='skf'){e.preventDefault();skSubmit()}else if(f==='setf'){e.preventDefault();closeModal()}});
+document.addEventListener('dblclick',e=>{const nx=e.target.closest('.note:not(.ed) .nx');if(nx){const n=nx.closest('.note');memEdit(n.dataset.p,n.dataset.k);return}const r=e.target.closest('#rlist .rr');if(r){st.rsel=r.dataset.v;createSess();return}
   const n=e.target.closest('#slist a.nr[data-s] .t');if(n){e.preventDefault();getSelection()?.removeAllRanges();renStart(SS[n.parentNode.dataset.s])}});
 // right-click on a session in the sidebar, or the menu key on one: Rename and Delete
 document.addEventListener('contextmenu',e=>{const a=e.target.closest('#slist .srow');if(!a)return;const n=a.querySelector('[data-g],[data-s]'),g=GR[n?.dataset.g],s=SS[n?.dataset.s];if(!g&&(!s||st.ren===s.id))return;
@@ -920,7 +985,7 @@ addEventListener('hashchange',()=>{document.body.classList.remove('nav');view()}
 /* start */
 (async function boot(){
   document.body.insertAdjacentHTML('afterbegin',DEFS);if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.querySelectorAll('.defs animateTransform').forEach(a=>a.remove());applyLook();
-  if(APP){APP.onLook(l=>{LOOK=l||LOOK;applyLook();const n=$('#lookn');if(n)n.innerHTML=lookNote()});APP.look().then(l=>{LOOK=l||LOOK;applyLook()})}
+  if(APP){APP.memory.onChange(async()=>{const was=JSON.stringify(MEM);await initMemory();if(JSON.stringify(MEM)!==was)memPaint()});APP.onLook(l=>{LOOK=l||LOOK;applyLook();const n=$('#lookn');if(n)n.innerHTML=lookNote()});APP.look().then(l=>{LOOK=l||LOOK;applyLook()})}
   document.querySelectorAll('[data-ic]').forEach(e=>e.insertAdjacentHTML('afterbegin',ic(e.dataset.ic)));
   buildVFS(typeof SNAP!=='undefined'?SNAP:null);
   if(APP){const [w,pr]=await Promise.all([APP.which(),APP.projects()]);st.tools=w;

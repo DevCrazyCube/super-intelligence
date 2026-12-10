@@ -27,6 +27,11 @@ The others are fine:
 - **Write tests for the date helpers** finished this morning: 7 tests, all passing.` },
   ];
 
+  // SI's own conversation in the example world (world.py's si_main): it keeps how to answer, then recalls pixel-garden.
+  // Read from its transcript the way SI reads it, so the Remembered and Recalled lines are the real ones
+  const SI_SID = '5dccc73c-6364-5b80-ad41-fffca7f597fa';
+  const siChat = async () => { PREF.mainSid = SI_SID; MAIN.tn = 0; MAIN.tf = null; MAIN.tx = []; await mainPrep(); MAIN.sid = SI_SID; MAIN.created = 0; await pollTranscript(MAIN) };
+
   await w(3500);
   for (const theme of ['dark', 'light']) {
     PREF.theme = theme; applyLook(); await w(500);
@@ -35,6 +40,7 @@ The others are fine:
     type($('#mq'), '/'); await shot(`slash-${theme}`, 700);
     type($('#mq'), ''); if (typeof sgClose === 'function') sgClose();
     MAIN.msgs = thread; MAIN.shown = true; view(); await shot(`si-${theme}`, 1500);
+    await siChat(); view(); await until(() => $('#mth .steps')); await shot(`recall-${theme}`, 1500);
     MAIN.shown = false;
 
     await open(sess('Add a dark mode to Settings'), 'chat'); await shot(`session-${theme}`);
@@ -51,6 +57,7 @@ The others are fine:
 
     go('agents'); await shot(`agents-${theme}`, 1300);
     go('skills'); await shot(`skills-${theme}`, 1300);
+    go('memory'); await shot(`memory-${theme}`, 1300);
     go('home'); await w(600);
     newSess(); await w(900); type($('#nsq'), 'Add a weekly summary screen: streaks, best day, and a sparkline per habit');
     await shot(`new-${theme}`, 700); closeModal(); await w(600);

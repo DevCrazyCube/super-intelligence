@@ -661,6 +661,47 @@ def pictures():
     put('notes/2026-12-01.toml', 'title = "Seed potatoes in bed 3"\nbody = "Chitting since November."\ntags = ["garden"]\n')
 
 
+def memory():
+    """SI's notes, the way si remember writes them (app/sictl.py): how Sam works in you.md, and what SI learned in the
+    projects' sessions. pixel-garden's three are the ones SI recalls in its chat (see si_main)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('sictl', Path(__file__).resolve().parents[2] / 'app/sictl.py')
+    ctl = importlib.util.module_from_spec(spec); spec.loader.exec_module(ctl)
+    ctl.MEM = str(H / '.agents/si/memory')
+    day = lambda n=0: time.strftime('%Y-%m-%d', time.localtime(NOW - n * 86400))
+    notes = {
+        None: [("You like British spelling in anything people read: colour, organise.", day(9), 'you told me'),
+               ("Keep answers short, and lead with what needs you.", day(), 'you told me')],
+        'orbit': [("The habit colours were picked for white; the yellow one is loud on the dark theme.", day(), 'Add a dark mode to Settings')],
+        'pixel-garden': [("You merge agent branches yourself, so I leave them for you.", day(), 'Fix the collision bug'),
+                         ("The tunnelling bug only shows in release builds, so I run the physics tests with --release.", day(), 'Fix the collision bug'),
+                         ("A seed at 10 fps was the case that broke. Its test is in physics.rs.", day(), 'Fix the collision bug')],
+    }
+    for proj, ns in notes.items():
+        put(str(Path(ctl.mem_path(proj)).relative_to(H)), ctl.mem_head(proj) + ''.join(f'- {f} ({d}, {w})\n' for f, d, w in ns))
+    return ctl
+
+
+def si_main(ctl):
+    """A conversation with SI, the main agent, in its own folder: Sam says how to answer, SI keeps it, and SI recalls
+    what it knows about pixel-garden. The tool results are what the si command prints for this world."""
+    env = {'HOME': str(H), 'PATH': '/usr/bin:/bin'}
+    recall = subprocess.run([sys.executable, '-I', ctl.__file__, 'recall', 'pixel-garden'], env=env, capture_output=True, text=True, check=True).stdout
+    keep = "Keep answers short, and lead with what needs you."
+    (Claude('SI', '.agents/si/main', ago(minutes=4))
+        .user('Keep it short, and tell me first what needs me.')
+        .tool('Bash', command=f'si remember "{keep}"', description='Remember how to answer', result=f'Remembered about you: {keep}')
+        .say('Saved: short answers, and what needs you first.')
+        .user('What do you remember about pixel-garden?', gap=60)
+        .tool('Bash', command='si recall pixel-garden', description='Recall pixel-garden', result=recall)
+        .say("""
+From our earlier sessions:
+
+- You merge agent branches yourself, so I leave them for you.
+- The tunnelling bug only shows in release builds, so I run the physics tests with `--release`.
+- A seed at 10 fps was the case that broke. Its test is in `physics.rs`.""").write())
+
+
 def sessions(c):
     """SI's own list, the way it saves it: each session runs in a tmux session SI started."""
     S = []
@@ -707,5 +748,5 @@ if __name__ == '__main__':
     H.mkdir(parents=True)
     orbit(); fieldnotes(); pixel_garden(); dotfiles()
     conv = conversations()
-    skills(); pictures(); sessions(conv); menu(conv); stand_ins()
+    skills(); pictures(); sessions(conv); menu(conv); si_main(memory()); stand_ins()
     print(H)

@@ -14,7 +14,7 @@
 | `app/main.js` | The Electron main process: files, git, trash, tmux, transcripts, SI's control socket, the desktop window, Hyprland |
 | `app/preload.js` | The `window.si` bridge between the page and the main process |
 | `app/ptyhost.py` | The terminal helper (standard library only) |
-| `app/sictl.py` | The `si status`, `si send` and other commands (standard library only) |
+| `app/sictl.py` | The `si status`, `si send` and other commands, and `si remember`, `recall` and `forget`, which work on SI's notes without the app (standard library only) |
 | `app/ui/` | Made from `ui/` by `scripts/build.py`; not in the repository, don't edit it |
 | `packaging/` | The launcher, desktop entry, icon and the Arch `PKGBUILD` |
 | `scripts/build.py` | Copies `ui/` into `app/ui/` for the app |
@@ -76,7 +76,7 @@ SI_SCALE=1 SI_FPS=30 sh scripts/shots/take.sh scripts/shots/clips.js   # the two
 ```
 
 `take.sh` builds an example world in a temporary folder (`world.py`: a made-up home with four projects, their git
-history, Claude Code and Codex conversations, skills and SI's session list), starts stand-in agents (`agent.py`)
+history, Claude Code and Codex conversations, skills, SI's notes and session list), starts stand-in agents (`agent.py`)
 on a tmux server of its own, and runs SI offscreen on it with an empty environment, so it can't reach your SI
 profile, your compositor or your tmux. `tour.js` walks the screens; `finish.py` lays each frame over a generated
 wallpaper with rounded corners and a soft shadow, and writes WebP files to `docs/`. Needs a Wayland session to draw

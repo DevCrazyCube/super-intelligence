@@ -364,6 +364,113 @@ ipcMain.handle('sessions:load', async () => { try { return { sessions: JSON.pars
 ipcMain.handle('sessions:save', async (_e, list) => { try { await fsp.mkdir(STATE, { recursive: true }); await fsp.writeFile(path.join(STATE, 'sessions.json'), JSON.stringify(list, null, 2)); return { ok: true } } catch (e) { return err(e) } });
 ipcMain.handle('tmux:list', async () => { const r = await run('tmux', ['list-sessions', '-F', '#{session_name}']); return { names: r.code ? [] : r.out.split('\n').filter(Boolean) } });
 
+/* SI's memory: what SI has learned about how you work (you.md) and about each project (projects/<name>.md). A note
+   is one line, "- <fact> (<date>, <where it was learned>)"; anything else in a file is left as it is. sictl.py writes
+   the same files from a terminal, so SI watches the folder and the Memory page follows along. */
+const MEM = path.join(STATE, 'memory');
+const MEMN = /^[A-Za-z0-9_][\w.-]{0,63}$/;
+const NOTE = /^- (.*?)(?:\s+\((\d{4}-\d{2}-\d{2})(?:,\s*([^()]*))?\))?\s*$/;
+const memFile = p => p ? path.join(MEM, 'projects', p + '.md') : path.join(MEM, 'you.md');
+const memHead = p => p ? `# ${p}\n\nFacts, decisions and gotchas SI has learned in ${p}. One note per line; change or delete any.\n\n` : '# You\n\nHow you work, as SI has learned it. One note per line; change or delete any.\n\n';
+const AGMD = path.join(HUB, 'AGENTS.md');
+const SHARE = /<!-- si:memory\b/;
+const SHARE_LINE = "- Before you work in a project, read SI's notes on it in `~/.agents/si/memory/projects/<project>.md`, and on how the user works in `~/.agents/si/memory/you.md`. If a note disagrees with the code, trust the code. <!-- si:memory: SI's Memory page adds this line; switch it off there -->";
+async function memRead(p) {
+  const t = await fsp.readFile(memFile(p), 'utf8').catch(() => null);
+  const lines = t == null ? null : t.split('\n'), notes = [];
+  (lines || []).forEach((l, i) => { const m = NOTE.exec(l); if (m && m[1].trim()) notes.push({ i, raw: l, x: m[1].trim(), date: m[2] || '', src: (m[3] || '').trim() }) });
+  return { lines, notes };
+}
+async function memWrite(p, text) {
+  const f = memFile(p), tmp = path.join(path.dirname(f), `.${path.basename(f)}.${process.pid}.${Date.now()}`);
+  await fsp.mkdir(path.dirname(f), { recursive: true });
+  await fsp.writeFile(tmp, text); await fsp.rename(tmp, f);
+}
+const memScope = p => p == null || p === '' ? null : MEMN.test(p) ? p : undefined;
+const memText = x => typeof x === 'string' ? x.replace(/\s+/g, ' ').replace(/^[-*]\s+/, '').trim() : '';
+ipcMain.handle('memory', async () => {
+  memWatch();
+  const names = (await fsp.readdir(path.join(MEM, 'projects')).catch(() => [])).filter(n => n.endsWith('.md') && MEMN.test(n.slice(0, -3))).map(n => n.slice(0, -3)).sort((a, b) => a.localeCompare(b));
+  const strip = r => r.notes.map(({ raw, x, date, src }) => ({ raw, x, date, src }));
+  const projects = (await Promise.all(names.map(async n => ({ n, notes: strip(await memRead(n)) })))).filter(p => p.notes.length);
+  const ag = await fsp.readFile(AGMD, 'utf8').catch(() => '');
+  return { you: strip(await memRead(null)), projects, share: ag.split('\n').some(l => SHARE.test(l)), dir: MEM.replace(HOME, '~') };
+});
+// a note is named by its place among the notes and its text, so a file that changed meanwhile is never edited blind
+async function memAt(p, k, raw) {
+  const r = await memRead(p), n = r.notes[k];
+  if (!n || n.raw !== raw) throw new Error('That note changed meanwhile. Look again.');
+  return { ...r, n };
+}
+ipcMain.handle('memory:add', async (_e, p, x) => {
+  try {
+    p = memScope(p); x = memText(x); if (p === undefined || !x) return err('Bad note');
+    const r = await memRead(p);
+    if (r.notes.some(n => n.x === x)) return { ok: true, dup: true };
+    let t = r.lines ? r.lines.join('\n') : memHead(p); if (t && !t.endsWith('\n')) t += '\n';
+    const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    await memWrite(p, `${t}- ${x} (${day}, added by you)\n`); return { ok: true };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('memory:edit', async (_e, p, k, raw, x) => {
+  try {
+    p = memScope(p); x = memText(x); if (p === undefined || !x) return err('Bad note');
+    const r = await memAt(p, k, raw), n = r.n;
+    r.lines[n.i] = `- ${x}${n.date ? ` (${n.date}${n.src ? ', ' + n.src : ''})` : ''}`;
+    await memWrite(p, r.lines.join('\n')); return { ok: true };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('memory:remove', async (_e, p, k, raw) => {
+  try {
+    p = memScope(p); if (p === undefined) return err('Bad note');
+    const r = await memAt(p, k, raw), L = r.lines, i = r.n.i;
+    let n = 1; while (i + n < L.length && /^[ \t]+\S/.test(L[i + n])) n++;
+    const gone = L.splice(i, n), t = L.join('\n');
+    // a project's last note gone, and nothing of yours left in its file: the file goes too
+    if (p && t.trim() === memHead(p).trim()) await fsp.unlink(memFile(p)); else await memWrite(p, t);
+    return { ok: true, undo: { i, lines: gone } };
+  } catch (e) { return err(e) }
+});
+// Undo after a delete: the note goes back as it was, where it was
+ipcMain.handle('memory:restore', async (_e, p, k, raw, u) => {
+  try {
+    p = memScope(p); if (p === undefined || typeof raw !== 'string' || !NOTE.test(raw) || /\n/.test(raw)) return err('Bad note');
+    const r = await memRead(p);
+    if (r.notes.some(n => n.raw === raw)) return { ok: true };
+    // the lines that went (the note, and any lines of yours under it), back at the line they left from
+    const back = u && Array.isArray(u.lines) && u.lines[0] === raw && u.lines.every(l => typeof l === 'string' && !/\n/.test(l)) ? u.lines : [raw];
+    const L = r.lines || memHead(p).split('\n'), end = L.length - (L[L.length - 1] === '' ? 1 : 0);
+    const at = r.lines && u && Number.isInteger(u.i) && u.i >= 0 && u.i <= end ? u.i : r.notes[k] ? r.notes[k].i : r.notes.length ? r.notes[r.notes.length - 1].i + 1 : end;
+    L.splice(at, 0, ...back); await memWrite(p, L.join('\n').replace(/\n*$/, '\n')); return { ok: true };
+  } catch (e) { return err(e) }
+});
+// Share with every agent: one marked line in ~/.agents/AGENTS.md, added or taken out; the rest of the file is untouched
+ipcMain.handle('memory:share', async (_e, on) => {
+  try {
+    const t = await fsp.readFile(AGMD, 'utf8').catch(() => null), L = t == null ? [] : t.split('\n'), had = L.some(l => SHARE.test(l));
+    if (!!on === had) return { ok: true };
+    let out;
+    if (on) { out = t == null || !t.trim() ? SHARE_LINE + '\n' : t.replace(/\n*$/, '\n\n') + SHARE_LINE + '\n' }
+    else {
+      out = L.filter(l => !SHARE.test(l)).join('\n').replace(/\n*$/, '\n');
+      // the line was all there was: the file goes, as it was before the switch was turned on
+      if (!out.trim()) { await fsp.unlink(AGMD); return { ok: true } }
+    }
+    await fsp.mkdir(HUB, { recursive: true }); await fsp.writeFile(AGMD, out); return { ok: true };
+  } catch (e) { return err(e) }
+});
+// the folder and its projects folder, watched with inotify (nothing runs while nothing changes); a change tells the window
+let memW = [], memT = null;
+function memWatch() {
+  if (memW.length === 2 || !win || win.isDestroyed()) return;
+  for (const w of memW) w.close(); memW = [];
+  try { fs.mkdirSync(path.join(MEM, 'projects'), { recursive: true }) } catch { return }
+  const tell = () => { clearTimeout(memT); memT = setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.send('memory:changed') }, 120) };
+  for (const d of [MEM, path.join(MEM, 'projects')]) {
+    try { const w = fs.watch(d, tell); w.on('error', () => { w.close(); memW = memW.filter(x => x !== w) }); memW.push(w) } catch {}
+  }
+}
+
 /* transcripts: what Claude Code and Codex write to disk, turned into chat messages */
 const short = v => typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
 function toolLine(name, input = {}) {
@@ -371,8 +478,56 @@ function toolLine(name, input = {}) {
   let x = input.command || input.cmd || input.file_path || input.path || input.pattern || input.url || input.query || input.description || '';
   if (Array.isArray(x)) x = x.join(' ');
   x = short(x).replace(HOME, '~');
+  if (k === 'Ran') { const m = memCmd(x); if (m) return m }
   return { r: 't', k, x: x.length > 160 ? x.slice(0, 157) + '…' : x, d: '', o: '' };
 }
+// SI's own memory commands read as what they do: Remembered, Recalled, Forgot, rather than Ran 1 command
+function shWords(s) {
+  const out = []; let cur = '', q = null, any = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q === "'") { if (ch === "'") q = null; else cur += ch; continue }
+    if (q === '"') { if (ch === '"') q = null; else if (ch === '\\' && '"\\$`'.includes(s[i + 1])) cur += s[++i]; else if (ch === '$' && /[({]/.test(s[i + 1] || '')) return null; else cur += ch; continue }
+    if (ch === "'" || ch === '"') { q = ch; any = true; continue }
+    if (ch === '\\' && i + 1 < s.length) { cur += s[++i]; any = true; continue }
+    if (/\s/.test(ch)) { if (cur || any) out.push(cur); cur = ''; any = false; continue }
+    if (/[|;&<>()`$]/.test(ch)) return null; // more than one plain command
+    cur += ch;
+  }
+  if (q) return null;
+  if (cur || any) out.push(cur);
+  return out;
+}
+function memCmd(cmd) {
+  const w = shWords(cmd.trim().replace(/^(?:ba|z)?sh\s+-l?c\s+/, ''));
+  if (!w || !w.length) return null;
+  let i = 0;
+  if (/^python3?$/.test(w[0])) { i = 1; while (/^-[A-Za-z]+$/.test(w[i] || '')) i++; if (!/(^|\/)sictl\.py$/.test(w[i] || '')) return null }
+  else if (path.basename(w[0]) !== 'si') return null;
+  const verb = w[i + 1]; if (!['remember', 'recall', 'forget'].includes(verb)) return null;
+  let p = '', words = [];
+  for (let j = i + 2; j < w.length; j++) {
+    if ((w[j] === '--project' || w[j] === '-p') && j + 1 < w.length) p = path.basename(w[++j].replace(/\/+$/, ''));
+    else if (w[j] === '--from' && j + 1 < w.length) j++;
+    else if (w[j] !== '--json') words.push(w[j]);
+  }
+  const about = p ? `about ${p}` : 'about you', line = { r: 't', k: '', x: '', d: '', o: '', mem: verb, cmd };
+  if (verb === 'remember') Object.assign(line, { k: 'Remembered', x: words.join(' ').replace(/\s+/g, ' ').trim(), d: about });
+  else if (verb === 'forget') Object.assign(line, { k: 'Forgot', x: words.join(' '), d: about });
+  else Object.assign(line, { k: 'Recalled', x: [p, ...words].filter(Boolean).join(' ') || 'all notes' });
+  return line;
+}
+// what the command printed fills the line in: how many notes came back. A command that failed reads as the command
+function memDone(line, text, bad) {
+  const t = String(text || '');
+  if (bad) { Object.assign(line, { k: 'Ran', x: line.cmd.length > 160 ? line.cmd.slice(0, 157) + '…' : line.cmd, d: '', mem: '' }); return line }
+  if (line.mem === 'recall') {
+    const n = t.split('\n').filter(l => /^\d+\. \S/.test(l)).map(l => l.replace(/^\d+\.\s+/, ''));
+    line.d = n.length ? `${n.length} note${n.length > 1 ? 's' : ''}` : 'no notes'; line.o = n.slice(0, 12).join('\n') + (n.length > 12 ? `\n${n.length - 12} more` : '');
+  } else if (line.mem === 'remember' && /^Already remembered/m.test(t)) line.d += ', already kept';
+  return line;
+}
+const resText = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => b && b.type === 'text' ? b.text : '').join('\n') : '';
 async function newest(dir, since, filter) {
   const names = (await fsp.readdir(dir).catch(() => [])).filter(n => n.endsWith('.jsonl'));
   const st = await Promise.all(names.map(async n => ({ n, s: await fsp.stat(path.join(dir, n)).catch(() => null) })));
@@ -383,7 +538,11 @@ async function newest(dir, since, filter) {
 /* transcripts, read incrementally: each file's parsed messages are kept with the byte offset read so far, so a poll
    only reads what was appended. A long Claude transcript is hundreds of MB, mostly images SI never shows. */
 const TX = new Map(), RES = new Map();
-function txParse(agent, o, msgs) {
+function txParse(agent, o, msgs, c = {}) {
+  // a memory command's line waits for what it printed (a few ms later), so it can say how many notes came back
+  const pend = c.pend || (c.pend = new Map());
+  const flush = () => { for (const l of pend.values()) msgs.push(l); pend.clear() };
+  const hold = (id, l) => { if (l.mem && id) pend.set(id, l); else msgs.push(l) };
   if (agent === 'claude') {
     if (o.isMeta || o.isSidechain) return;
     if (o.type === 'attachment') {
@@ -397,6 +556,12 @@ function txParse(agent, o, msgs) {
       return;
     }
     const c = o.message && o.message.content;
+    if (o.type === 'user' && pend.size && Array.isArray(c)) for (const b of c) {
+      const l = b && b.type === 'tool_result' && pend.get(b.tool_use_id);
+      if (l) { pend.delete(b.tool_use_id); msgs.push(memDone(l, resText(b.content), b.is_error)) }
+    }
+    // anything else first (your next message, or its answer): a line still waiting goes in as it is
+    if (pend.size && (o.type === 'user' ? !(Array.isArray(c) && c.every(b => b && b.type === 'tool_result')) : Array.isArray(c) && c.some(b => b.type === 'text' && b.text.trim()))) flush();
     if (o.type === 'user') {
       // Claude Code writes a stop, and a background task finishing, as user messages; show them as notes instead
       const put = x => {
@@ -409,21 +574,29 @@ function txParse(agent, o, msgs) {
     } else if (o.type === 'assistant' && Array.isArray(c)) {
       for (const b of c) {
         if (b.type === 'text' && b.text.trim()) msgs.push({ r: 'a', x: b.text });
-        else if (b.type === 'tool_use') msgs.push(toolLine(b.name, b.input));
+        else if (b.type === 'tool_use') hold(b.id, toolLine(b.name, b.input));
       }
     }
     return;
   }
   const p = o.payload || {};
   if (o.type !== 'response_item') return;
+  if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
+    const l = pend.get(p.call_id); if (!l) return; pend.delete(p.call_id);
+    let out = p.output, code = 0; if (out && typeof out === 'object') out = out.content || out.output || '';
+    try { const j = JSON.parse(out); out = j.output ?? out; code = j.metadata ? j.metadata.exit_code : 0 } catch {}
+    const m = /Exit code:\s*(\d+)/.exec(String(out)); if (m) code = +m[1];
+    msgs.push(memDone(l, String(out), !!code)); return;
+  }
   if (p.type === 'message') {
+    if (pend.size) flush();
     const t = (p.content || []).map(b => b.text || '').join('').trim();
     if (!t || /^<(environment_context|user_instructions|permissions)/.test(t)) return;
     msgs.push({ r: p.role === 'user' ? 'u' : 'a', x: t });
   } else if (p.type === 'function_call' || p.type === 'custom_tool_call' || p.type === 'local_shell_call') {
     let input = {}; try { input = JSON.parse(p.arguments || p.input || '{}') } catch { input = { command: p.input || '' } }
     if (p.action && p.action.command) input = { command: p.action.command };
-    msgs.push(toolLine(p.name || 'shell', input));
+    hold(p.call_id, toolLine(p.name || 'shell', input));
   }
 }
 async function txRead(file, agent) {
@@ -440,7 +613,7 @@ async function txRead(file, agent) {
           c.off += bytesRead;
           const parts = (c.rest + c.dec.write(buf.subarray(0, bytesRead))).split('\n'); c.rest = parts.pop();
           // screenshots come back as megabytes of base64 the chat never shows: drop them before parsing
-          for (let l of parts) { if (!l) continue; if (l.length > 65536) l = l.replace(/"data":"[A-Za-z0-9+\/=]{4096,}"/g, '"data":""'); let o; try { o = JSON.parse(l) } catch { continue } txParse(agent, o, c.msgs) }
+          for (let l of parts) { if (!l) continue; if (l.length > 65536) l = l.replace(/"data":"[A-Za-z0-9+\/=]{4096,}"/g, '"data":""'); let o; try { o = JSON.parse(l) } catch { continue } txParse(agent, o, c.msgs, c) }
         }
       } finally { await fh.close(); c.busy = null }
     })();
@@ -901,6 +1074,25 @@ Run these with Bash. They talk to the running SI app.
 - \`${c} notify <text>\`: show a short notice in SI.
 
 An id can also be a session's title.
+
+## Your memory
+
+You keep notes for the user in \`~/.agents/si/memory\`: \`you.md\` for how they work, and \`projects/<project>.md\` for
+each project. They're plain files; the user sees them on SI's Memory page and can change them.
+
+- \`${c} recall [<project>] [words]\`: your notes about the user, plus that project's, filtered by the words. Each note has a number.
+- \`${c} remember [--project <name>] [--from <session title>] <fact>\`: keep one note. Without --project it's about the user.
+- \`${c} forget [--project <name>] <number or words>\`: drop a note that's wrong or out of date.
+
+- Recall before you answer about a project, or about how the user likes things done.
+- Remember what will still be true next week: a preference the user states, a correction they give you, and the facts,
+  decisions and gotchas of a project that you learn while reading its sessions for your normal work. Give the
+  session's title with --from.
+- One short fact per note, in your own voice: "The tunnelling bug only shows in release builds, so I run the physics
+  tests with --release."
+- Never keep secrets, tokens, passwords or keys, and nothing the code or git history already records.
+- When you save something, say so in one line: "Saved: you merge agent branches yourself."
+- Don't go looking for things to remember, and don't start runs for it. You learn while you work, or when the user tells you to.
 
 ## What you can read
 

@@ -698,3 +698,19 @@ html[data-mode=spot],.spotb{background:transparent;overflow:hidden}
 .more{align-self:center;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--ink3);font:inherit;font-size:13px;cursor:pointer}
 .more:hover{color:var(--ink);background:var(--hov)}
 .more .ic{width:14px;height:14px}
+/* memory: a note to a row, its words in full; change and delete come up on hover, and a note being changed becomes
+   a field in place */
+.note{align-items:flex-start;gap:4px;padding:10px 10px 10px 16px}
+.note .rm{padding:5px 8px 0 0}
+.note .nx{margin:0;line-height:1.5;overflow-wrap:anywhere}
+.note small{margin-top:3px}
+.note .ib{opacity:0;transition:opacity .2s var(--ease),background-color .28s var(--ease),color .22s var(--ease)}
+.note:hover .ib,.note:focus-within .ib{opacity:1}
+.note.ed{display:block;padding:12px 12px 12px 12px}
+.note .ni{display:block;width:100%;resize:none;max-height:200px;border:1px solid var(--line2);border-radius:10px;background:var(--sunk);padding:8px 11px;line-height:1.5;transition:border-color .25s var(--ease),box-shadow .3s var(--ease),background-color .25s var(--ease)}
+.note .ni::placeholder{color:var(--ink3)}
+.note .ni:focus{outline:0;border-color:color-mix(in srgb,var(--acc) 65%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent);background:var(--surf)}
+.nact{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.box>.row>.hint{padding:6px 0}
+.shr{display:flex;align-items:center;gap:4px;color:var(--ink2);font-size:14px;cursor:pointer;white-space:nowrap}
+.stp .nt{color:var(--ink);font-size:14px}

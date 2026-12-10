@@ -29,6 +29,12 @@ contextBridge.exposeInMainWorld('si', {
   skillInstall: (token, rels, tools) => inv('skills:install', token, rels, tools),
   skillForget: token => inv('skills:forget', token),
   skillRemove: name => inv('skills:remove', name),
+  // SI's memory: notes about you and each project, in ~/.agents/si/memory
+  memory: {
+    list: () => inv('memory'), add: (p, x) => inv('memory:add', p, x), edit: (p, k, raw, x) => inv('memory:edit', p, k, raw, x),
+    remove: (p, k, raw) => inv('memory:remove', p, k, raw), restore: (p, k, raw, u) => inv('memory:restore', p, k, raw, u), share: on => inv('memory:share', on),
+    onChange: cb => ipcRenderer.on('memory:changed', () => cb()),
+  },
   pickFolder: () => inv('pickFolder'),
   history: () => inv('history'),
   tmuxSessions: () => inv('tmux:sessions'),

@@ -27,6 +27,7 @@ Running a few coding agents at once means a row of terminals, and sooner or late
 | **Every session in one window** | Claude Code, Codex, Gemini CLI or a plain shell, each in any project. Read Claude Code and Codex sessions as a chat, use any session's real terminal, and see what it changed |
 | **It notices when an agent waits** | A session that stops on a question is marked in the sidebar, and the question shows in its chat with its options as buttons |
 | **SI, the agent over the agents** | The SI tab is a conversation with Claude Code running as SI. It can see every session, read their terminals and transcripts, start new ones and type into them. Ask it *What needs me?* |
+| **It remembers** | SI keeps short notes on how you work and on each project, checks them before it answers, and shows every one for you to change |
 | **Nothing to lose** | Every session runs in tmux, so it keeps going when SI closes. Past Claude Code and Codex conversations can be resumed from a list |
 | **Your projects around it** | A file manager that knows which folders are projects, and a page for the skills and instructions your agents share |
 
@@ -150,7 +151,7 @@ it, and a session can be started there in one click.
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.webp"><img src="docs/agents-light.webp" alt="Agents: the tools Claude Code, Codex and Gemini CLI, each with how many of your skills it can see and Link missing skills, then Skills with 6 skills, and the shared AGENTS.md" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.webp"><img src="docs/agents-light.webp" alt="Agents: the tools Claude Code, Codex and Gemini CLI, each with how many of your skills it can see and Link missing skills, then Skills with 6 skills, Memory with 2 notes about you and 2 projects, and the shared AGENTS.md" width="100%"></picture></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/skills-dark.webp"><img src="docs/skills-light.webp" alt="Skills: how many tokens of skill descriptions Claude Code and Codex load into every session, a filter, and each skill with its description, its token cost and a switch for each tool" width="100%"></picture></td>
   </tr>
   <tr>
@@ -162,6 +163,29 @@ it, and a session can be started there in one click.
 SI keeps one hub in `~/.agents`: an `AGENTS.md` every agent reads, and a `skills` folder linked into Claude Code's
 and Codex's own. Skills shows what each skill costs in every session, lets you switch skills off per tool, and adds
 new ones: write one, pull one from a GitHub link, or pick a folder.
+
+## Memory
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/memory-dark.webp"><img src="docs/memory-light.webp" alt="Memory: SI's notes, each with the day and the session it came from. Two about you (British spelling; keep answers short and lead with what needs you), one about orbit (the yellow habit colour is loud on the dark theme) and three about pixel-garden, among them that the tunnelling bug only shows in release builds. A switch beside the title shares them with every agent" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/recall-dark.webp"><img src="docs/recall-light.webp" alt="SI's chat: told to keep it short and say first what needs you, SI shows Remembered a note about you and says it saved that. Asked what it remembers about pixel-garden, it shows Recalled 5 notes and lists the three about the project" width="100%"></picture></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Memory</b><br>What SI has learned, yours to change</td>
+    <td align="center"><b>Recall</b><br>SI checks its notes before it answers</td>
+  </tr>
+</table>
+
+SI keeps short notes as it works: how you like things done in `~/.agents/si/memory/you.md`, and the facts, decisions
+and gotchas of each project in `projects/<project>.md` beside it. A note is one line, ending in the day and the
+session SI learned it in. SI recalls them before it answers about a project, keeps what you tell it to remember, and
+never keeps secrets or what the code and git already record. It learns while it works for you; nothing runs in the
+background for it.
+
+The Memory page, under Agents, shows every note: change one in place, delete it, or add your own. **Share with every
+agent** adds one marked line to `~/.agents/AGENTS.md`, so Claude Code, Codex and the others read the notes for the
+project they're in. It's off until you turn it on.
 
 ## Settings and SI on your desktop
 
@@ -257,6 +281,9 @@ si send <id> <text>                              # type into it and press Enter
 si start --agent claude --project myapp 'add a login page'
 si open <id>                                     # show it in SI
 si notify 'Deploy finished'                      # SI says it on screen
+si remember --project myapp 'The tests need --release'   # keep a note; without --project it's about you
+si recall myapp [words]                          # your notes and the project's, filtered by the words
+si forget --project myapp 2                      # drop a note, by its number or its words
 ```
 
 `si status` lists the sessions that need you first. From the example on this page:
@@ -271,8 +298,9 @@ Write tests for the date helpers  Done            Claude Code  orbit         ror
 ```
 
 `si start` takes `claude`, `codex` or `shell`, and a project's name or a path; it works in the project folder
-unless you add `--worktree`, and prints the new session's id. An id can also be a session's title. The commands
-need SI to be open. Add `--json` for the raw answer.
+unless you add `--worktree`, and prints the new session's id. An id can also be a session's title. The session
+commands need SI to be open; `remember`, `recall` and `forget` work on the files, so they don't. Add `--json` for the
+raw answer.
 
 ## How it works
 
@@ -309,9 +337,9 @@ flowchart LR
 - SI makes no network requests of its own. The one exception: adding a skill from a GitHub link runs a shallow
   `git clone` of it, with the credentials git already has.
 - The agents do what they always do: Claude Code, Codex and Gemini talk to their own services.
-- Where SI keeps things: sessions in `~/.agents/si/sessions.json`, SI's workspace in `~/.agents/si/main`, pasted
-  screenshots in `~/.agents/si/pastes`, the shared instructions and skills in `~/.agents`, and settings in the
-  app's local storage. The trash is the standard `~/.local/share/Trash`.
+- Where SI keeps things: sessions in `~/.agents/si/sessions.json`, SI's workspace in `~/.agents/si/main`, its notes
+  in `~/.agents/si/memory`, pasted screenshots in `~/.agents/si/pastes`, the shared instructions and skills in
+  `~/.agents`, and settings in the app's local storage. The trash is the standard `~/.local/share/Trash`.
 
 ## Built with
 
