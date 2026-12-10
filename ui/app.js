@@ -1,6 +1,8 @@
 /* SI core: routing, home, sessions, agents. In the browser preview the sessions are scripted;
    inside the SI app (window.si) sessions are real terminals and the file manager uses the disk. */
 const APP=window.si||null;
+// SI on a phone: the same page in the phone app, which reaches this computer's SI over SSH (see phone/)
+const PHONE=document.documentElement.classList.contains('phone');
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -41,9 +43,9 @@ function toast(t,o={}){const d=document.createElement('div');d.className='toast'
   if(o.undo){const id='u'+(++st.tid);UNDO[id]=o.undo;b=`<button class="btn" data-a="undo" data-v="${id}">${ic('undo')}Undo</button>`}
   else if(o.open)b=`<a class="btn" href="#session-${o.open}">Open</a>`;
   d.innerHTML=`${o.open?'<span class="dot nd"></span>':'<span></span>'}<span>${inl(esc(t))}</span>${b}`;$('#toasts').append(d);M.pop(d,{y:16,scale:.97,origin:'50% 100%',d:.6});setTimeout(()=>M.out(d,()=>d.remove(),{y:10}),o.open||o.undo?8000:3500)}
-function alertNeed(s){if(s.main){window.SIM?.say('I need your OK on something. The choices are in my chat.');if(R().v==='home')paintMain();return}if(onScreen(s))return;toast(`${AG[s.ag].n} in ${PJ[s.p].n} ${s.st==='approve'?(s.real?'needs your answer':'wants to run a command'):'asked you something'}`,{open:s.id})}
+function alertNeed(s){APP&&APP.phone&&APP.phone.ping&&APP.phone.ping(s.main?'main':s.id);if(s.main){window.SIM?.say('I need your OK on something. The choices are in my chat.');if(R().v==='home')paintMain();return}if(onScreen(s))return;toast(`${AG[s.ag].n} in ${PJ[s.p].n} ${s.st==='approve'?(s.real?'needs your answer':'wants to run a command'):'asked you something'}`,{open:s.id})}
 function openModal(h){const m=$('#modal');++st.mt;if(G)G.killTweensOf(m);m.innerHTML=h;m.classList.add('on');M.scrim(m,true);M.pop(m.firstElementChild,{y:14,scale:.965,d:.6});M.segs(m);setTimeout(()=>{const f=m.querySelector('[autofocus],textarea,input[type=text],select,.btn.pri');if(f)f.focus()},30)}
-function closeModal(){const m=$('#modal');if(!m.classList.contains('on'))return;if(st.skr&&st.skr.token&&APP)APP.skillForget(st.skr.token);st.skr=null;const k=++st.mt;M.out(m.firstElementChild,null,{y:8,scale:.975});M.scrim(m,false,()=>{if(st.mt!==k)return;m.classList.remove('on');m.innerHTML=''})}
+function closeModal(){const m=$('#modal');if(!m.classList.contains('on'))return;if(st.skr&&st.skr.token&&APP)APP.skillForget(st.skr.token);st.skr=null;if($('#phf'))APP.phone.stop();const k=++st.mt;M.out(m.firstElementChild,null,{y:8,scale:.975});M.scrim(m,false,()=>{if(st.mt!==k)return;m.classList.remove('on');m.innerHTML=''})}
 const dhd=(t,id='')=>`<div class="dhd"><h2${id?` id="${id}"`:''}>${esc(t)}</h2><button type="button" class="ib" data-a="close" aria-label="Close">${ic('x')}</button></div>`;
 const MOD=/Mac|iP(hone|ad)/.test(navigator.platform)?'⌘':'Ctrl';
 function ask(t,b,btn,fn,cls=''){st.cfm=fn;openModal(`<div class="dlg glow" role="dialog" aria-label="${esc(t)}"><h2>${esc(t)}</h2><p>${b}</p><div class="dact"><button class="btn gh" data-a="close">Cancel</button><button class="btn pri${cls?' '+cls:''}" data-a="cfm">${esc(btn)}</button></div></div>`)}
@@ -240,12 +242,12 @@ window.buddySpot=()=>{if(PREF.buddy==='off'||PREF.buddy==='desk')return null;con
   const col=r.v==='s'?(!r.g&&r.s.tab==='chat'?pq(r.s,'.col'):null):$('#main .page');
   if(col){const c=col.getBoundingClientRect(),g=mr.right-c.right-14,s=Math.min(.9,Math.max(.5,(g-40)/280)),m=92*s;if(g>=140)return {x:c.right+m,y:mr.top+40+m,w:Math.max(0,g-2*m),h:Math.max(0,mr.height-(r.v==='s'?300:160)-m),s}}
   return nest()};
-function nest(){if(innerWidth<761){const b=$('#top').getBoundingClientRect();return {x:b.right-34,y:b.top+b.height/2,s:.28}}
+function nest(){if(innerWidth<761||PHONE){const b=$('#top').getBoundingClientRect();return {x:b.right-34,y:b.top+b.height/2,s:.28}}
   const sb=$('#side').getBoundingClientRect(),l=$('#slist'),lb=(l.lastElementChild||l).getBoundingClientRect(),fb=$('#sfoot').getBoundingClientRect(),gap=fb.top-lb.bottom;
   if(gap>=120)return {x:sb.left+66,y:lb.bottom+60,w:Math.max(0,sb.width-132),h:Math.max(0,gap-120),s:.52};
   return {x:sb.right-36,y:fb.top+24,s:.24}}
 window.buddyClick=()=>{if(R().v!=='home'){go('home');setTimeout(()=>$('#mq')?.focus(),350)}else $('#mq')?.focus()};
-window.buddyMenu=(x,y)=>showCtx(x,y,`<button role="menuitem" data-a="go" data-v="home">${ic('chat')}<span>Talk to SI</span></button>${APP?`<button role="menuitem" data-a="bdesk">${ic('upload')}<span>Release to the desktop</span></button>`:`<button role="menuitem" disabled title="Only in the SI app">${ic('upload')}<span>Release to the desktop</span></button>`}<button role="menuitem" data-a="bhide">${ic('eye')}<span>Hide SI</span></button>`);
+window.buddyMenu=(x,y)=>showCtx(x,y,`<button role="menuitem" data-a="go" data-v="home">${ic('chat')}<span>Talk to SI</span></button>${APP&&APP.buddy?`<button role="menuitem" data-a="bdesk">${ic('upload')}<span>Release to the desktop</span></button>`:`<button role="menuitem" disabled title="Only in the SI app">${ic('upload')}<span>Release to the desktop</span></button>`}<button role="menuitem" data-a="bhide">${ic('eye')}<span>Hide SI</span></button>`);
 async function setBuddy(v){if(v==='desk'){if(!APP)return;const r=await APP.buddy(true);if(r&&r.error){toast(r.error);return}toast('SI is on your desktop now. Click it to bring this window up, or right-click it for options.')}
   else if(PREF.buddy==='desk'&&APP)await APP.buddy(false);
   PREF.buddy=v;savePrefs();window.SIM?.hide(v!=='app');if(v==='off')toast('SI is hidden. Bring it back in Settings.')}
@@ -257,7 +259,7 @@ if(APP&&APP.pointerOut){document.documentElement.addEventListener('mouseleave',(
 /* sictl: what SI (and you) can ask the running app from a terminal */
 const findS=id=>{id=String(id||'');const l=id.toLowerCase();return SS[id]||S.find(s=>s.tmux===id||s.tmux==='si-'+id||s.t.toLowerCase()===l)||S.find(s=>s.t.toLowerCase().includes(l))};
 APP&&APP.onCtl&&APP.onCtl(async q=>{try{switch(q.cmd){
-  case 'status':return {sessions:S.map(s=>({id:s.id,title:s.t,agent:AG[s.ag].n,project:PJ[s.p]?.n||'',folder:s.cwdAbs?tilde(s.cwdAbs):(s.cwd||PJ[s.p]?.path||''),branch:s.br||'',state:STL[s.st]||s.st,waiting:needs(s)?aside(s):'',tmux:s.tmux||'',last:(s.lines||[]).slice(-1)[0]||''}))};
+  case 'status':return {sessions:S.map(s=>({id:s.id,title:s.t,agent:AG[s.ag].n,project:PJ[s.p]?.n||'',folder:s.cwdAbs?tilde(s.cwdAbs):(s.cwd||PJ[s.p]?.path||''),branch:s.br||'',state:STL[s.st]||s.st,waiting:needs(s)?aside(s):'',ask:s.ask?{q:s.ask.q||'',ctx:s.ask.ctx||'',options:(s.ask.opts||[]).map(o=>o.label)}:null,tmux:s.tmux||'',last:(s.lines||[]).slice(-1)[0]||''}))};
   case 'info':{const s=findS(q.id);return s?{id:s.id,title:s.t,ag:s.ag,cwd:s.cwdAbs||'',sid:s.sid||null,created:s.created||0,tmux:st.tools.tmux?s.tmux:'',lines:s.lines||[]}:{error:`No session matches ${q.id}. Run status to see them.`}}
   case 'send':{const s=findS(q.id);if(!s)return {error:`No session matches ${q.id}.`};if(s===MAIN)return {error:"That's SI itself."};if(s.st==='done')return {error:`${s.t} has ended.`};if(!q.text)return {error:'Nothing to send.'};send(s,q.text);paint();return {ok:true,title:s.t}}
   case 'start':{const ag=['claude','codex','gemini','shell'].includes(q.agent)?q.agent:'claude',pj=(q.project||'').trim();let p=null,cwd='';
@@ -266,6 +268,10 @@ APP&&APP.onCtl&&APP.onCtl(async q=>{try{switch(q.cmd){
     p=p||ensureProject(ROOT);const id=await startSession({ag,pid:p.id,q:q.task||'',wt:!!q.worktree&&!!p.br,cwd,quiet:true});return id?{id,title:SS[id].t,project:p.n}:{error:'The session did not start.'}}
   case 'open':{const s=findS(q.id);if(!s)return {error:`No session matches ${q.id}.`};go('session-'+s.id);return {ok:true,title:s.t}}
   case 'notify':toast(q.text||'');window.SIM?.say(q.text||'');return {ok:true}
+  // asking SI from a terminal or the phone: as if typed into its box; the answer shows in its conversation
+  case 'ask':{if(!q.text)return {error:'Nothing to ask.'};if(MAIN.wait)return {error:'SI is still answering.'};const n=MAIN.msgs.length;mainAsk(q.text,[]);return {ok:true,after:n}}
+  // what a phone needs from this window's settings: which conversation is SI's own
+  case 'prefs':{if(q.mainSid&&!PREF.mainSid&&/^[\w-]{8,}$/.test(q.mainSid)){PREF.mainSid=q.mainSid;savePrefs()}return {mainSid:PREF.mainSid||null}}
   default:return autoCtl(q)}}catch(e){return {error:String(e&&e.message||e)}}});
 
 
@@ -427,7 +433,7 @@ document.addEventListener('selectionchange',()=>{if(!getSelection().isCollapsed)
 const ended=s=>!!(s.real&&s.st==='done'&&!s.main);
 const replyTo=s=>ended(s)?`Write to ${canResume(s)?'resume':'restart'} ${AG[s.ag].n}`:`Reply to ${AG[s.ag].n}`;
 const comp=s=>`<div class="comp"><div class="cbox glow"><div class="att"></div><textarea class="ci" rows="1" placeholder="${replyTo(s)}" aria-label="${replyTo(s)}">${esc(s.draft)}</textarea><div class="crow"><button class="ib" data-a="attach" aria-label="Attach files from Files">${ic('clip')}</button>${s.real?`<span class="mode">${ended(s)?(canResume(s)?'Resumes the session':'Starts it again'):'Sends to the terminal'}</span>`:'<button class="mode" data-a="auto"></button>'}<button class="send" data-a="send"></button></div></div></div>`;
-const termHTML=s=>s.real&&s.st==='done'?endH(s):s.real?`<div class="term"><div class="tbar"><span>${st.tools.tmux?`tmux ${esc(s.tmux)}`:'Terminal'}</span><span>${esc(s.cwd||PJ[s.p].path)}</span></div><div class="xt${inTmux(s)?' tm':''}"></div></div>`:`<div class="term"><div class="tbar"><span>tmux ${esc(s.tmux)}</span><span>${esc(s.wt||s.cwd||PJ[s.p].path)}</span></div><div class="tout"></div><label class="tin"><span>${s.ag==='shell'?'$':'›'}</span><input class="ti" autocomplete="off" spellcheck="false" aria-label="Type into the terminal" placeholder="${s.ag==='shell'?'Type a command, or help':'Type to the agent; 1, 2 or 3 answers a prompt'}"></label></div>`;
+const termHTML=s=>s.real&&s.st==='done'?endH(s):s.real?`<div class="term"><div class="tbar"><span>${st.tools.tmux?`tmux ${esc(s.tmux)}`:'Terminal'}</span><span>${esc(s.cwd||PJ[s.p].path)}</span></div><div class="xt${inTmux(s)?' tm':''}"></div>${PHONE?KEYS:''}</div>`:`<div class="term"><div class="tbar"><span>tmux ${esc(s.tmux)}</span><span>${esc(s.wt||s.cwd||PJ[s.p].path)}</span></div><div class="tout"></div><label class="tin"><span>${s.ag==='shell'?'$':'›'}</span><input class="ti" autocomplete="off" spellcheck="false" aria-label="Type into the terminal" placeholder="${s.ag==='shell'?'Type a command, or help':'Type to the agent; 1, 2 or 3 answers a prompt'}"></label></div>`;
 const canResume=s=>!!(s.sid&&(s.ag==='claude'||s.ag==='codex'));
 const endH=s=>`<div class="tend"><div class="empty"><b>This session has stopped</b><p>Its terminal is gone, for example after a restart. ${canResume(s)?`${AG[s.ag].n} can pick the conversation back up where it left off.`:'It can start again in the same folder.'}</p><button class="btn pri" data-a="revive">${canResume(s)?'Resume':'Start again'}</button></div></div>`;
 function termOf(s){if(s.ag==='shell')return s.term;const p=PJ[s.p],T=[['tp',`${s.wt?'…/'+s.wt.split('/').pop():p.path}${s.br?` (${s.br})`:''} $ ${AG[s.ag].cmd}`],['',' ']];
@@ -527,9 +533,20 @@ function xtermFor(s){if(s.xt)return s.xt;if(typeof Terminal==='undefined')return
     return !(k==='v'&&e.shiftKey)});
   if(s.buf){t.write(s.buf);s.buf=''}s.xt=t;return t}
 // typing while scrolled back in tmux's history: leave it first, so the keys reach the agent and not the history view
-function termWrite(s,d){if(s.wq){s.wq.push(d);return}if(!s.scrolled){APP.pty.write(s.id,d);return}
+function termWrite(s,d){if(PHONE&&(HOLD.ctrl||HOLD.alt))d=modKey(d);if(s.wq){s.wq.push(d);return}if(!s.scrolled){APP.pty.write(s.id,d);return}
   s.scrolled=0;s.wq=[d];APP.tmux.scroll(s.tmux,0).finally(()=>{const q=s.wq||[];s.wq=null;if(q.length)APP.pty.write(s.id,q.join(''))})}
 const TERMS=new Set();
+/* on the phone the keyboard has no Esc, Tab, Ctrl, Alt or arrows: a row of them under the terminal. Ctrl and Alt hold
+   for the next key; tap one twice to keep it held until you tap it again */
+const KEYS=`<div class="keys" role="toolbar" aria-label="Keys">${[['esc','Esc'],['tab','Tab'],['ctrl','Ctrl'],['alt','Alt'],['left',ic('back')],['up',ic('back','kup')],['down',ic('back','kdn')],['right',ic('back','krt')]].map(([k,l])=>`<button type="button" data-a="key" data-v="${k}"${k==='ctrl'||k==='alt'?' aria-pressed="false"':''} aria-label="${k[0].toUpperCase()+k.slice(1)}">${l}</button>`).join('')}</div>`;
+const HOLD={ctrl:0,alt:0},ARROW={up:'A',down:'B',right:'C',left:'D'};
+function modPaint(){$$('.keys [data-v=ctrl],.keys [data-v=alt]').forEach(b=>{const m=HOLD[b.dataset.v];b.setAttribute('aria-pressed',m>0);b.classList.toggle('lock',m>1)})}
+function modKey(d){const c=HOLD.ctrl,a=HOLD.alt;if(HOLD.ctrl===1)HOLD.ctrl=0;if(HOLD.alt===1)HOLD.alt=0;modPaint();
+  const m=/^\x1b\[([ABCD])$/.exec(d);if(m)return `\x1b[1;${1+(a?2:0)+(c?4:0)}${m[1]}`;
+  if(d.length!==1)return d;let x=d;if(c){const k=d.toLowerCase().charCodeAt(0);x=k>=97&&k<=122?String.fromCharCode(k-96):d===' '||d==='@'?'\x00':d==='?'?'\x7f':/[[\\\]^_]/.test(d)?String.fromCharCode(d.charCodeAt(0)-64):d}
+  return a?'\x1b'+x:x}
+function termKey(s,k){if(!s||!s.xt)return;if(k==='ctrl'||k==='alt'){HOLD[k]=(HOLD[k]+1)%3;modPaint();return}
+  termWrite(s,k==='esc'?'\x1b':k==='tab'?'\t':`\x1b[${ARROW[k]}`);s.xt.focus()}
 function attachTerm(s){const host=pq(s,'.xt'),t=xtermFor(s);if(!host||!t)return;host.append(s.xel);if(!s.opened){t.open(s.xel);s.opened=1}
   clearTimeout(s.dtm);TERMS.add(s);
   requestAnimationFrame(async()=>{try{s.fit.fit()}catch{}
@@ -562,6 +579,15 @@ function settlePend(s){const seen={};s.pend=s.pend.filter(p=>{const k=qnorm(p.x)
 // the session ended with messages still waiting: the agent never got them
 const lostPend=(s,why='The session stopped before it got this.')=>(s.pend||[]).forEach(p=>{if(!p.err)p.err=why});
 function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,named:s.named||0,grp:GR[s.grp]?s.grp:null,gi:GR[s.grp]?GR[s.grp].ids.indexOf(s.id):0,created:s.created,st:s.st==='done'?'done':'run'})))}
+// a phone looking in (or the computer, seen from the phone) saved its sessions: take in the ones it started, the names it
+// gave, and drop the ones it deleted. Nothing is killed here: the side that deleted a session ended it
+async function sessionsIn(d){const saved=(await APP.sessions.load()).sessions||[],home=ensureProject(ROOT);let n=0,gone=null;
+  for(const id of d&&d.removed||[]){const s=SS[id];if(!s||s.main)continue;if(onScreen(s))gone=s;if(s.pty){APP.pty.kill(s.id,false);s.pty=0}
+    clearTimeout(s.tm);clearInterval(s.iv);clearTimeout(s.dtm);if(s.xt){try{s.xt.dispose()}catch{}s.xt=null;s.xel=null;s.fit=null}TERMS.delete(s);
+    const g=GR[s.grp];S.splice(S.indexOf(s),1);delete SS[id];if(g)gDrop(g,s);n++}
+  for(const o of saved){const s=SS[o.id];if(s){if(o.named&&o.t!==s.t){s.t=o.t;s.named=1;n++}continue}
+    const p=PJ[o.p]||projAt(o.cwdAbs)||home,x=mk({...o,p:p.id,real:1,tab:o.ag==='shell'?'term':'chat',st:o.st==='done'?'done':'run',grp:null});S.unshift(x);SS[x.id]=x;if(x.st==='run')spawnReal(x,[],true);if(x.ag!=='shell')setTimeout(()=>pollTranscript(x),400);n++}
+  if(!n)return;tmWatch();if(gone)go('home');else paint()}
 const absOf=path=>path==='~'?APP.home:path.startsWith('~/')?APP.home+path.slice(1):path;
 const inTmux=s=>!!(st.tools.tmux&&s.tmux);
 const tmKickSoon=()=>setTimeout(tmWatch,300);
@@ -786,12 +812,39 @@ function openSettings(){const g=PREF.glass==='solid'?'solid':'system',ga=PREF.ga
   openModal(`<form class="dlg glow" id="setf" aria-label="Settings" tabindex="-1" autofocus>${dhd('Settings')}
 <h3 class="sg">Appearance</h3><div class="sets">
 <div class="set"><div><b>Theme</b></div><div class="seg" data-k="theme" role="radiogroup" aria-label="Theme">${[['system','System'],['light','Light'],['dark','Dark']].map(([k,l])=>`<label><input type="radio" name="theme" value="${k}"${(PREF.theme||'system')===k?' checked':''}><span>${l}</span></label>`).join('')}</div></div>
-${APP?`<div class="set"><div><b>Window</b><small id="lookn">${lookNote()}</small></div><div class="seg" data-k="glass" role="radiogroup" aria-label="Window background"><label><input type="radio" name="glass" value="system"${g==='system'?' checked':''}><span>Glass</span></label><label><input type="radio" name="glass" value="solid"${g==='solid'?' checked':''}><span>Solid</span></label></div></div>
+${PHONE?'':APP?`<div class="set"><div><b>Window</b><small id="lookn">${lookNote()}</small></div><div class="seg" data-k="glass" role="radiogroup" aria-label="Window background"><label><input type="radio" name="glass" value="system"${g==='system'?' checked':''}><span>Glass</span></label><label><input type="radio" name="glass" value="solid"${g==='solid'?' checked':''}><span>Solid</span></label></div></div>
 <div class="set" id="gaset"${g==='solid'?' hidden':''}><div><b>Glass opacity</b><small>Lower lets more of the desktop through.</small></div><div class="rng"><input type="range" id="gas" min=".35" max=".95" step=".01" value="${ga}" style="--p:${gaP(ga)}" aria-label="Glass opacity"><span class="num" id="gav">${Math.round(ga*100)}%</span></div></div>`:`<div class="set"><div><b>Window</b><small>In the SI app the window turns to glass when your compositor blurs windows, and follows that setting live.</small></div></div>`}
 </div><h3 class="sg">SI</h3><div class="sets">
-<div class="set"><div><b>Where SI lives</b><small>${APP?'On the desktop SI stays where you put it. Drag it to move it, click it to talk.':'In the app, SI can also live on your desktop, outside the window.'}</small></div><div class="seg" data-k="buddy" role="radiogroup" aria-label="Where SI lives">${[['app','In the app'],...(APP?[['desk','Desktop']]:[]),['off','Hidden']].map(([k,l])=>`<label><input type="radio" name="buddy" value="${k}"${(PREF.buddy||'app')===k?' checked':''}><span>${l}</span></label>`).join('')}</div></div>
-</div><div class="dact"><button type="button" class="btn pri" data-a="close">Done</button></div></form>`)}
+<div class="set"><div><b>Where SI lives</b>${PHONE?'':`<small>${APP&&APP.buddy?'On the desktop SI stays where you put it. Drag it to move it, click it to talk.':'In the app, SI can also live on your desktop, outside the window.'}</small>`}</div><div class="seg" data-k="buddy" role="radiogroup" aria-label="Where SI lives">${[['app','In the app'],...(APP&&APP.buddy?[['desk','Desktop']]:[]),['off','Hidden']].map(([k,l])=>`<label><input type="radio" name="buddy" value="${k}"${(PREF.buddy||'app')===k?' checked':''}><span>${l}</span></label>`).join('')}</div></div>
+</div>${phoneSets()}<div class="dact"><button type="button" class="btn pri" data-a="close">Done</button></div></form>`);const ph=APP&&APP.phone;if(ph)(ph.get||ph.topic)().then(o=>{if(o&&!o.error){PH=o;phonePaint()}})}
 const gaP=v=>((v-.35)/.6).toFixed(3);
+
+/* SI on your phone. On the computer: pair a phone by showing it a code, ping it when something needs you, and keep the
+   computer awake while agents work. On the phone: where its pings come from, and the computer it's paired with */
+let PH=null;
+const phoneSets=()=>APP&&APP.phone&&APP.phone.pair?`<h3 class="sg">Phone</h3><div class="sets" id="phs">${phoneH()}</div>`:PHONE&&APP&&APP.shell?`<h3 class="sg">This phone</h3><div class="sets" id="phs">${phoneH()}</div>`:'';
+function phoneH(){const o=PH||{};
+  if(PHONE)return `<div class="set"><div><b>Computer</b><small>${esc(APP.host)}. SI on your phone works through SSH over Tailscale.</small></div><button type="button" class="btn" data-a="phforget">Forget</button></div>
+<div class="set"><div><b>Pings</b><small>${o.topic?'With the ntfy app, this phone gets a ping when a session needs you. Only that something does, never what.':'Turn on pings in Settings on the computer, then subscribe here.'}</small></div>${o.topic?'<button type="button" class="btn" data-a="phsub">Subscribe in ntfy</button>':''}</div>`;
+  const ph=o.phones||[];
+  return `<div class="set"><div><b>${ph.length?ph.length>1?'Your phones':'Your phone':'Pair a phone'}</b><small>${ph.length?ph.map(x=>`${esc(x.name)} <button type="button" class="lk" data-a="phrm" data-v="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">Remove</button>`).join(' · '):'Use SI from your phone: its sessions, chats and terminals, over Tailscale.'}</small></div><button type="button" class="btn" data-a="phpair">${ph.length?'Pair another':'Pair'}</button></div>
+<div class="set"><div><b>Pings</b><small>When a session needs you while you're away from this window, your phone gets a ping through ntfy.sh. It says only that something needs you.${o.topic?` In the ntfy app, subscribe to <span class="num">${esc(o.topic)}</span>, or tap Subscribe in SI on your phone.`:''}</small></div><span class="phrow">${o.topic?'<button type="button" class="lk" data-a="phtest">Test</button>':''}<button type="button" class="tg" data-a="phpings" aria-pressed="${!!o.pings}" aria-label="Pings"></button></span></div>
+<div class="set"><div><b>Stay awake</b><small>While agents work and this computer is plugged in, it doesn't sleep, even with the lid closed, so your phone can reach it.</small></div><button type="button" class="tg" data-a="phawake" aria-pressed="${!!o.awake}" aria-label="Stay awake"></button></div>`}
+function phonePaint(){const b=$('#phs');if(b)b.innerHTML=phoneH()}
+async function phoneAct(a,v){const P=APP.phone;
+  if(a==='phpings'||a==='phawake'){const k=a==='phpings'?'pings':'awake',o=await P.set({[k]:!(PH&&PH[k])});if(o.error)return toast(o.error);PH=o;phonePaint()}
+  else if(a==='phrm'){const x=(PH?.phones||[]).find(p=>p.id===v);const o=await P.remove(v);if(o.error)return toast(o.error);PH={...PH,phones:o.phones};phonePaint();toast(`${x?x.name:'The phone'} can't reach SI any more`)}
+  else if(a==='phtest'){const o=await P.test();toast(o.error||'Sent a test ping')}
+  else if(a==='phpair')phonePair()
+  else if(a==='phsub'){if(PH?.topic)APP.shell.open(`ntfy://${(PH.server||'https://ntfy.sh').replace(/^https?:\/\//,'')}/${PH.topic}`)}
+  else if(a==='phforget')APP.shell.forget()}
+async function phonePair(){const o=await APP.phone.pair();if(o.error){toast(o.error);return}
+  openModal(`<form class="dlg glow" id="phf" aria-label="Pair a phone" tabindex="-1">${dhd('Pair a phone')}<div id="phb"><div class="qr">${o.qr?`<img src="${esc(o.qr)}" alt="Pairing code">`:`<p class="hint">Install qrencode to show the code here.</p>`}</div>
+<p class="phl">Open SI on your phone and scan this. It works once, for the next five minutes, and only over Tailscale.</p><p class="hint num">${esc(o.user)}@${esc(o.host)}${o.port!==22?` · port ${o.port}`:''}</p></div>
+<div class="dact"><button type="button" class="btn" data-a="phcopy" data-v="${esc(o.link)}">Copy link</button><button type="button" class="btn pri" data-a="close">Cancel</button></div></form>`)}
+APP&&APP.phone&&APP.phone.onPaired&&APP.phone.onPaired(p=>{if(p.phones){PH={...PH,phones:p.phones}}const b=$('#phb');
+  if(b){b.innerHTML=`<div class="empty"><b>${p.error?'Not paired':p.expired?'The code expired':`Paired with ${esc(p.name)}`}</b><p>${p.error?esc(p.error):p.expired?'Pair again to show a new one.':'Your phone can reach SI now. Pings and Stay awake are in Settings.'}</p></div>`;const c=$('#phf .dact');if(c)c.innerHTML='<button type="button" class="btn pri" data-a="close">Done</button>'}
+  else if(p.name)toast(`Paired with ${p.name}`)});
 
 /* skills: write one, or bring them in from GitHub or a folder */
 const toolsH=()=>`<div class="fld"><span class="lb">Turn on for</span><div class="chks">${['claude','codex'].filter(k=>st.tools[k]||!APP).map(k=>`<label class="chk"><input type="checkbox" name="skto" value="${k}" checked>${logo(k)} ${AG[k].n}</label>`).join('')}</div></div>`;
@@ -871,6 +924,9 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'review':SS[v].tab=b.dataset.t||'changes';break;
   case 'rediff':loadDiff(s);break;
   case 'settings':openSettings();break;
+  case 'phpair':case 'phpings':case 'phawake':case 'phrm':case 'phtest':case 'phsub':case 'phforget':phoneAct(a,v);break;
+  case 'key':termKey(s,v);break;
+  case 'phcopy':navigator.clipboard.writeText(v).then(()=>toast('Copied the pairing link. It works once, for five minutes.'),()=>{});break;
   case 'resume':newSess(null,undefined,'','','resume');break;
   case 'nstab':nsTab(v);break;
   case 'rsel':{st.rsel=v;$$('#rlist .rr').forEach(x=>{const on=x.dataset.v===v;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});const g=$('#rgo');g.disabled=false;g.textContent=v[0]==='t'?'Attach':'Resume'}break;
@@ -984,11 +1040,19 @@ document.addEventListener('dblclick',e=>{const nx=e.target.closest('.note:not(.e
 document.addEventListener('contextmenu',e=>{const a=e.target.closest('#slist .srow');if(!a)return;const n=a.querySelector('[data-g],[data-s]'),g=GR[n?.dataset.g],s=SS[n?.dataset.s];if(!g&&(!s||st.ren===s.id))return;
   e.preventDefault();let x=e.clientX,y=e.clientY;if(!x&&!y){const q=a.getBoundingClientRect();x=q.left+28;y=q.bottom+4}g?grpMenu(g,x,y):sesMenu(s,x,y)});
 addEventListener('hashchange',()=>{document.body.classList.remove('nav');view()});
+// where the sidebar is a drawer (a narrow window, the phone): swipe in from the left edge to open it, and back to close it
+{let x0=null,y0=0,on=false;
+  addEventListener('touchstart',e=>{const t=e.touches[0];x0=null;if(e.touches.length!==1||!(PHONE||innerWidth<761))return;on=document.body.classList.contains('nav');if(on||t.clientX<24){x0=t.clientX;y0=t.clientY}},{passive:true});
+  addEventListener('touchmove',e=>{if(x0==null)return;const t=e.touches[0],dx=t.clientX-x0,dy=t.clientY-y0;if(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)){x0=null;return}
+    if(!on&&dx>48){document.body.classList.add('nav');x0=null}else if(on&&dx<-48){document.body.classList.remove('nav');x0=null}},{passive:true});
+  addEventListener('touchend',()=>{x0=null},{passive:true})}
+// the key row's buttons mustn't take the focus from the terminal, or the phone's keyboard would close
+document.addEventListener('pointerdown',e=>{if(e.target.closest('.keys button'))e.preventDefault()});
 
 /* start */
 (async function boot(){
   document.body.insertAdjacentHTML('afterbegin',DEFS);if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.querySelectorAll('.defs animateTransform').forEach(a=>a.remove());applyLook();
-  if(APP){APP.memory.onChange(async()=>{const was=JSON.stringify(MEM);await initMemory();if(JSON.stringify(MEM)!==was)memPaint()});APP.onLook(l=>{LOOK=l||LOOK;applyLook();const n=$('#lookn');if(n)n.innerHTML=lookNote()});APP.look().then(l=>{LOOK=l||LOOK;applyLook()})}
+  if(APP){APP.sessions.onChange&&APP.sessions.onChange(d=>sessionsIn(d).catch(()=>{}));APP.memory.onChange(async()=>{const was=JSON.stringify(MEM);await initMemory();if(JSON.stringify(MEM)!==was)memPaint()});APP.onLook(l=>{LOOK=l||LOOK;applyLook();const n=$('#lookn');if(n)n.innerHTML=lookNote()});APP.look().then(l=>{LOOK=l||LOOK;applyLook()})}
   document.querySelectorAll('[data-ic]').forEach(e=>e.insertAdjacentHTML('afterbegin',ic(e.dataset.ic)));
   buildVFS(typeof SNAP!=='undefined'?SNAP:null);
   if(APP){const [w,pr]=await Promise.all([APP.which(),APP.projects()]);st.tools=w;

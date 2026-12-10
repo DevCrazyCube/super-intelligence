@@ -7,6 +7,9 @@ const fsp = fs.promises;
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 const { StringDecoder } = require('string_decoder');
+// the phone app makes the window's calls through `si rpc`; it has to see every handler, so it's set up before any
+const remote = require('./remote');
+remote.capture(ipcMain);
 
 const HOME = os.homedir();
 const HUB = path.join(HOME, '.agents');
@@ -28,6 +31,16 @@ async function uniq(dir, name) {
 }
 
 let win;
+const phones = require('./phones')({ HOME, STATE, run, win: () => win, sictl: path.join(__dirname, 'sictl.py') });
+ipcMain.handle('phone:get', () => phones.state());
+ipcMain.handle('phone:set', (_e, o) => phones.set(o));
+ipcMain.handle('phone:pair', () => phones.start());
+ipcMain.handle('phone:stop', () => { phones.stop(); return { ok: true } });
+ipcMain.handle('phone:remove', (_e, id) => phones.remove(id));
+ipcMain.handle('phone:test', () => phones.ping('main', true));
+ipcMain.handle('phone:topic', () => phones.topic());
+ipcMain.on('phone:ping', (_e, id) => { phones.ping(id).catch(() => { }) });
+app.on('before-quit', () => phones.quit());
 const shotZoom = () => process.env.SI_SHOT ? Math.max(1, +process.env.SI_SCALE || 1) : 1;
 function createWindow() {
   win = new BrowserWindow({
@@ -39,6 +52,7 @@ function createWindow() {
     icon: path.join(__dirname, 'si.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, offscreen: !!process.env.SI_SHOT },
   });
+  remote.tap(win.webContents);
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   // while SI is out on the desktop, closing the window only hides it; SI brings it back when you click it
   win.on('close', e => { if (buddy && !quitting) { e.preventDefault(); win.hide() } });
@@ -360,8 +374,27 @@ ipcMain.handle('hub:files', async () => {
   await walk(HUB, '', 0);
   return { files: files.sort((a, b) => (a.rel === 'AGENTS.md' ? -1 : b.rel === 'AGENTS.md' ? 1 : a.rel.localeCompare(b.rel))) };
 });
-ipcMain.handle('sessions:load', async () => { try { return { sessions: JSON.parse(await fsp.readFile(path.join(STATE, 'sessions.json'), 'utf8')) } } catch { return { sessions: [] } } });
-ipcMain.handle('sessions:save', async (_e, list) => { try { await fsp.mkdir(STATE, { recursive: true }); await fsp.writeFile(path.join(STATE, 'sessions.json'), JSON.stringify(list, null, 2)); return { ok: true } } catch (e) { return err(e) } });
+// with a phone looking in, the window and the phone each save the sessions they know. A save keeps any session its
+// saver hadn't heard of yet, so two saves crossing each other don't lose one, and tells the others what it removed
+const knew = new Map(), who = e => (e && e.remote) || 'w';
+const knows = (e, ids) => knew.set(who(e), new Set([...(knew.get(who(e)) || []), ...ids]));
+ipcMain.handle('sessions:load', async e => { try { const sessions = JSON.parse(await fsp.readFile(path.join(STATE, 'sessions.json'), 'utf8')); knows(e, sessions.map(o => o && o.id)); return { sessions } } catch { return { sessions: [] } } });
+ipcMain.handle('sessions:save', async (_e, list) => { try {
+  await fsp.mkdir(STATE, { recursive: true }); let removed = [];
+  if (remote.seen() && Array.isArray(list)) {
+    let old = []; try { old = JSON.parse(await fsp.readFile(path.join(STATE, 'sessions.json'), 'utf8')) } catch { }
+    const k = knew.get(who(_e)) || new Set(), ids = new Set(list.map(o => o && o.id));
+    removed = old.filter(o => o && !ids.has(o.id) && k.has(o.id)).map(o => o.id);
+    list = [...list, ...old.filter(o => o && !ids.has(o.id) && !k.has(o.id))];
+  }
+  if (Array.isArray(list)) knows(_e, list.map(o => o && o.id));
+  await fsp.writeFile(path.join(STATE, 'sessions.json'), JSON.stringify(list, null, 2)); sessionsChanged(who(_e), removed); return { ok: true } } catch (e) { return err(e) } });
+// the window and each phone keep their own list of sessions; a save by one tells the others, which take in what's new
+function sessionsChanged(from, removed) {
+  if (!remote.count()) return;
+  if (from !== 'w' && win && !win.isDestroyed()) win.webContents.send('sessions:changed', { removed });
+  remote.broadcast('sessions:changed', [{ removed }], from);
+}
 ipcMain.handle('tmux:list', async () => { const r = await run('tmux', ['list-sessions', '-F', '#{session_name}']); return { names: r.code ? [] : r.out.split('\n').filter(Boolean) } });
 
 /* SI's memory: what SI has learned about how you work (you.md) and about each project (projects/<name>.md). A note
@@ -793,10 +826,15 @@ ipcMain.handle('tmux:choose', async (_e, name, i, label) => {
 });
 let tmWatch = [], tmTimer = null, tmBusy = false;
 const tmSeen = new Map();
-ipcMain.on('tmux:watch', (_e, list) => { tmWatch = Array.isArray(list) ? list.filter(x => x && typeof x.id === 'string' && TNAME.test(x.name || '')).slice(0, 80) : []; tmKick() });
+// the window's sessions, and those of any phone looking in: tmux is read once for all of them
+let tmDesk = [];
+const tmClean = list => Array.isArray(list) ? list.filter(x => x && typeof x.id === 'string' && TNAME.test(x.name || '')).slice(0, 80) : [];
+function tmMerge() { const seen = new Set(); tmWatch = [...tmDesk, ...tmClean(remote.watches())].filter(x => !seen.has(x.id) && seen.add(x.id)); tmKick() }
+ipcMain.on('tmux:watch', (_e, list) => { tmDesk = tmClean(list); tmMerge() });
 function tmKick(ms = 0) { clearTimeout(tmTimer); tmTimer = setTimeout(tmPoll, ms) }
 async function tmPoll() {
   tmTimer = null;
+  if (!tmWatch.length) phones.work(false);
   if (!tmWatch.length || !win || win.isDestroyed() || tmBusy) return;
   tmBusy = true;
   try {
@@ -818,8 +856,10 @@ async function tmPoll() {
       if (tmSeen.get(x.id) !== sig) { tmSeen.set(x.id, sig); out[x.id] = { alive, asking, ask, lines, act: at } }
     }
     if (Object.keys(out).length) win.webContents.send('tmux:state', out);
+    // an agent at work: its tmux session took output in the last minute and a half
+    phones.work(tmWatch.some(x => act.has(x.name) && Date.now() - act.get(x.name) < 90000));
   } finally { tmBusy = false }
-  if (!tmTimer) tmKick(win && !win.isDestroyed() && win.isVisible() && win.isFocused() ? 1500 : 3000);
+  if (!tmTimer) tmKick((win && !win.isDestroyed() && win.isVisible() && win.isFocused()) || remote.count() ? 1500 : 3000);
 }
 
 /* terminals: one python pty helper per session, inside tmux when it's installed */
@@ -834,14 +874,14 @@ ipcMain.handle('pty:spawn', async (_e, o) => {
   // -T RGB: this connection shows true colour, so Claude Code's colours come through as they are, not rounded to 256
   if (tmux && attach) { const l = siLook(tmux); if (l.length) await run('tmux', l.slice(1)) }
   if (tmux) argv = attach ? ['tmux', '-T', 'RGB', 'attach-session', '-t', '=' + tmux] : ['tmux', '-T', 'RGB', 'new-session', '-A', '-s', tmux, '-c', cwd, '-e', `SI_SESSION=${id}`, '-e', `SI_CTL=${CTL}`, '-e', 'COLORTERM=truecolor', ...(args.length ? [quote(args)] : []), ...siLook(tmux)];
-  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', SI_SESSION: id, SI_CTL: CTL };
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', SI_SESSION: id.replace(/^p\d+~/, ''), SI_CTL: CTL };
   for (const k of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_IS_DEV', 'ELECTRON_FORCE_IS_PACKAGED', 'CHROME_DESKTOP', 'GOOGLE_API_KEY']) delete env[k];
   const child = spawn('python3', ['-I', path.join(__dirname, 'ptyhost.py'), String(cols), String(rows), cwd, '--', ...argv], { cwd, env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
   const dec = new StringDecoder('utf8');
-  const send = d => { if (win && !win.isDestroyed()) win.webContents.send('pty:data', id, d) };
+  const send = d => { if (!remote.emit('pty:data', id, d) && win && !win.isDestroyed()) win.webContents.send('pty:data', id, d) };
   child.stdout.on('data', b => send(dec.write(b)));
   child.stderr.on('data', b => send(b.toString('utf8')));
-  child.on('exit', code => { ptys.delete(id); if (win && !win.isDestroyed()) win.webContents.send('pty:exit', id, code || 0) });
+  child.on('exit', code => { ptys.delete(id); if (!remote.emit('pty:exit', id, code || 0) && win && !win.isDestroyed()) win.webContents.send('pty:exit', id, code || 0) });
   child.on('error', e => send(`\r\nSI couldn't start the terminal: ${e.message}\r\n`));
   ptys.set(id, { child, tmux });
   return { ok: true };
@@ -1145,9 +1185,24 @@ async function ctl(req) {
     }
     if (i.ag !== 'claude' && i.ag !== 'codex') return { error: `${i.title} is a shell; use peek.` };
     const r = await transcriptOf(i.ag, i.cwd, (i.created || 0) - 5000, i.sid); if (r.error) return r;
+    // every message has its place in the conversation (n, from 1), so a caller can ask for what came after the last it saw
+    const all = (r.msgs || []).map((m, k) => m.r === 'u' ? { n: k + 1, who: 'user', text: m.x } : m.r === 'a' ? { n: k + 1, who: 'agent', text: m.x } : { n: k + 1, who: 'tool', kind: m.k, text: `${m.k} ${m.x}` });
+    if (req.after != null && Number.isFinite(+req.after)) return { title: i.title, messages: all.filter(m => m.n > +req.after).slice(0, 200), total: all.length };
     const n = Math.min(100, Math.max(1, +req.count || 10));
-    return { title: i.title, messages: (r.msgs || []).slice(-n).map(m => m.r === 'u' ? { who: 'user', text: m.x } : m.r === 'a' ? { who: 'agent', text: m.x } : { who: 'tool', text: `${m.k} ${m.x}` }) };
+    return { title: i.title, messages: all.slice(-n), total: all.length };
   }
+  // answer the question a session is showing, the way its buttons in SI do: pick option n (from 1), checked by its label
+  if (req.cmd === 'choose') {
+    const i = await askUI({ cmd: 'info', id: req.id }); if (i.error) return i;
+    if (!i.tmux) return { error: `${i.title} doesn't run in tmux, so it can't be answered from here.` };
+    const a = askOf((await capture(i.tmux)) || ''); if (!a) return { error: `${i.title} isn't asking anything right now.` };
+    const k = (+req.n | 0) - 1, o = a.opts[k];
+    if (!o) return { error: `${i.title} has no option ${req.n}. Its options: ${a.opts.map((x, j) => `${j + 1}. ${x.label}`).join('; ')}.` };
+    if (req.label && req.label !== o.label) return { error: 'That question changed. Run status to see it again.' };
+    const r = await remote.handler('tmux:choose')(null, i.tmux, k, o.label);
+    return r && r.error ? r : { ok: true, title: i.title, chose: o.label };
+  }
+  if (req.cmd === 'projects') return remote.handler('projects')(null);
   if (req.cmd === 'open' && win) { win.show(); win.focus() }
   return askUI(req);
 }
@@ -1155,16 +1210,27 @@ function ctlServer() {
   try { fs.unlinkSync(CTL) } catch {}
   const srv = net.createServer(c => {
     let buf = ''; c.setEncoding('utf8'); c.on('error', () => {});
-    c.on('data', d => {
+    const first = d => {
       buf += d; const i = buf.indexOf('\n'); if (i < 0) return;
       let req; try { req = JSON.parse(buf.slice(0, i)) } catch { c.end(JSON.stringify({ error: 'Bad request' }) + '\n'); return }
+      // `si rpc` (the phone) and `si watch` stay connected: the first line says so, and the rest is theirs
+      if (req && (req.cmd === 'rpc' || req.cmd === 'watch')) { c.off('data', first); remote.join(c, buf.slice(i + 1), req.cmd === 'watch'); return }
+      c.off('data', first);
       ctl(req).then(r => c.end(JSON.stringify(r) + '\n'), e => c.end(JSON.stringify(err(e)) + '\n'));
-    });
+    };
+    c.on('data', first);
   });
   srv.on('error', () => {}); srv.listen(CTL, () => { try { fs.chmodSync(CTL, 0o600) } catch {} });
   app.on('will-quit', () => { try { srv.close(); fs.unlinkSync(CTL) } catch {} });
 }
 if (!process.env.SI_SHOT || process.env.SI_CTL_SOCK) app.whenReady().then(ctlServer);
+remote.setup({
+  info: () => ({ home: HOME, version: app.getVersion(), host: (process.env.SI_SHOT && process.env.SI_SHOT_HOST) || os.hostname() }),
+  // what the phone's page needs from the window's own settings: which conversation is SI's
+  prefs: sid => askUI({ cmd: 'prefs', ...(sid ? { mainSid: sid } : {}) }),
+  ptyKill: id => { const p = ptys.get(id); if (p) p.child.kill('SIGHUP') },
+  watchChanged: ids => { for (const id of ids || []) tmSeen.delete(id); tmMerge() },
+});
 // connectors and scheduled sessions: app/autohost.js
 require('./autohost')({ HOME, run, which, spawn, tenv, getWin: () => win });
 

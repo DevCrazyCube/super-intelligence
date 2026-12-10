@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Build SI's UI two ways:
+"""Build SI's UI three ways:
    prototype/index.html  one self-contained page (styles, scripts and a folder snapshot inlined) for the artifact
-   app/ui/               the same files for the Electron app, which reads the real disk instead of a snapshot"""
+   app/ui/               the same files for the Electron app, which reads the real disk instead of a snapshot
+   phone/assets/ui/      the app's page for the phone app, which reaches the computer's SI over SSH (phone/)"""
 import json, os, re, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UI = os.path.join(ROOT, 'ui')
@@ -54,7 +55,33 @@ def app():
         "@font-face{font-family:Figtree;src:url(Figtree-Variable.woff2) format('woff2');font-weight:300 900;font-display:swap}\n"
         "@font-face{font-family:'JetBrains Mono';src:url(JetBrainsMono-Variable.woff2) format('woff2');font-weight:100 800;font-display:swap}\n")
     print('app ui', dst)
+def phone():
+    """The app's page as the phone shows it: html.phone, the sidebar always a drawer (the narrow layout at any width),
+    and phone/page/bridge.js first, which runs the window's own preload.js over the phone's line to the computer and
+    then loads the rest of the scripts in their order."""
+    src, dst = os.path.join(ROOT, 'app', 'ui'), os.path.join(ROOT, 'phone', 'assets', 'ui')
+    if os.path.isdir(dst): shutil.rmtree(dst)
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns('buddy.html', 'spot.html', 'spot.js', 'shade.html', 'shade.js'))
+    h = open(os.path.join(dst, 'index.html'), encoding='utf-8').read()
+    h = h.replace('<html lang="en">', '<html lang="en" class="phone">', 1)
+    load = []
+    def take(m):
+        load.append(('m:' if m.group(1) else '') + m.group(2)); return ''
+    h = re.sub(r'<script( type="module")? src="([\w./-]+\.js)"></script>\n?', take, h)
+    assert load and load[-1].startswith('m:') and 'app.js' in load, load
+    h = h.replace('</body>', f'<script src="bridge.js" data-load="{" ".join(load)}"></script>\n</body>')
+    open(os.path.join(dst, 'index.html'), 'w', encoding='utf-8').write(h)
+    css = open(os.path.join(dst, 'style.css'), encoding='utf-8').read()
+    n = css.count('(max-width:760px)'); assert n >= 2 and css.count('(min-width:761px)') == 1
+    css = css.replace('(max-width:760px)', '(min-width:0px)').replace('(min-width:761px)', '(max-width:0px)')
+    open(os.path.join(dst, 'style.css'), 'w', encoding='utf-8').write(css)
+    pre = open(os.path.join(ROOT, 'app', 'preload.js'), encoding='utf-8').read()
+    open(os.path.join(dst, 'preload.js'), 'w', encoding='utf-8').write('window.__siPreload = function (require) {\n' + pre + '\n};\n')
+    shutil.copy(os.path.join(ROOT, 'phone', 'page', 'bridge.js'), os.path.join(dst, 'bridge.js'))
+    shutil.copy(os.path.join(ROOT, 'packaging', 'si.svg'), os.path.join(dst, 'si.svg'))
+    print('phone ui', dst, len(load), 'scripts')
 if __name__ == '__main__':
     which = sys.argv[1:] or ['artifact', 'app']
     if 'artifact' in which: artifact()
-    if 'app' in which: app()
+    if 'app' in which or 'phone' in which: app()
+    if 'phone' in which: phone()

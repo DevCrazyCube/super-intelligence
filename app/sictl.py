@@ -4,10 +4,18 @@
   si status                         every session and what it's doing
   si peek <id> [lines]              the last lines of a session's terminal
   si transcript <id> [count]        the last chat messages of a Claude Code or Codex session
+               [--after <n>]        or the ones after message n
   si send <id> <text>               type text into a session and press Enter
   si start [--agent claude|codex|shell] [--project <name or path>] [--worktree] [task]
   si open <id>                      show a session in SI
   si notify <text>                  show a short notice in SI
+  si choose <id> <n>                answer the question a session is asking with option n
+  si ask [--wait] <text>            ask SI itself, as if typed into its box; --wait prints its answer
+  si projects                       the projects in your home folder, with their branch
+  si watch                          what changes in SI, as JSON lines, until stopped
+
+  si rpc                            the phone app's line to SI: JSON lines both ways (see app/remote.js)
+  si launch                         open the SI app on this computer's desktop, also from SSH
 
   si remember [--project <name>] [--from <session>] <fact>   keep a note about you, or about a project
   si recall [<project>] [words]     your notes, and a project's, filtered by the words
@@ -19,7 +27,7 @@ An id can be a session's id, its tmux name or its title. Add --json for the raw 
 Notes live in ~/.agents/si/memory, one file for you and one per project. They're plain files, so remember, recall
 and forget work whether SI is open or not, and SI shows a change as soon as it's made.
 """
-import fcntl, json, os, re, socket, sys, tempfile, time
+import fcntl, json, os, re, selectors, shlex, shutil, socket, subprocess, sys, tempfile, time
 
 STATES = {'Needs approval': 0, 'Waiting for your reply': 0, 'Working': 1, 'Ready to review': 2, 'Done': 3}
 
@@ -27,7 +35,8 @@ STATES = {'Needs approval': 0, 'Waiting for your reply': 0, 'Working': 1, 'Ready
 def sock_path():
     if os.environ.get('SI_CTL'):
         return os.environ['SI_CTL']
-    return os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', 'si-ctl.sock')
+    rt = os.environ.get('XDG_RUNTIME_DIR') or (f'/run/user/{os.getuid()}' if os.path.isdir(f'/run/user/{os.getuid()}') else '/tmp')
+    return os.path.join(rt, 'si-ctl.sock')
 
 
 def ask(req):
@@ -67,7 +76,11 @@ def table(rows):
     out = ['  '.join(h.ljust(w[k]) for k, h in cols).rstrip()]
     for r in rows:
         out.append('  '.join(cut(str(r.get(k, '')), w[k]).ljust(w[k]) for k, _ in cols).rstrip())
-        if r.get('waiting'):
+        if r.get('ask'):
+            q = r['ask']
+            out.append('    asks: ' + cut((q.get('q') or 'a question').strip(), 100))
+            out.extend(f'      {i}. {o}' for i, o in enumerate(q.get('options') or [], 1))
+        elif r.get('waiting'):
             out.append('    waiting: ' + r['waiting'])
         elif r.get('last') and r['state'] == 'Working':
             out.append('    last: ' + cut(r['last'].strip(), 100))
@@ -295,6 +308,136 @@ def forget(rest, raw):
     return 0
 
 
+'''SI on your phone. The phone reaches this computer over SSH with a key SI added when it was paired; that key may run
+only `si ssh`, which runs the command the phone asked for if it is one of SI's own. `si rpc` then joins the running
+app on its control socket and passes JSON lines between it and the phone until either side closes.'''
+
+
+def connect():
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(sock_path())
+        return s
+    except OSError:
+        s.close()
+        return None
+
+
+def relay(mode):
+    s = connect()
+    if not s:
+        sys.stdout.write(json.dumps({'e': 'down', 'a': [{'why': "SI isn't running."}]}, separators=(',', ':')) + '\n')
+        sys.stdout.flush()
+        return 3
+    s.sendall((json.dumps({'cmd': mode}) + '\n').encode())
+    sel = selectors.DefaultSelector()
+    sel.register(s, selectors.EVENT_READ, 'si')
+    if mode == 'rpc':
+        sel.register(sys.stdin.fileno(), selectors.EVENT_READ, 'in')
+    out = sys.stdout.fileno()
+    try:
+        while True:
+            for k, _ in sel.select():
+                if k.data == 'si':
+                    d = s.recv(1 << 16)
+                    if not d:
+                        return 0
+                    while d:
+                        d = d[os.write(out, d):]
+                else:
+                    d = os.read(k.fd, 1 << 16)
+                    if not d:
+                        return 0
+                    s.sendall(d)
+    except (BrokenPipeError, ConnectionResetError):
+        return 0
+    finally:
+        s.close()
+
+
+GUI = ('WAYLAND_DISPLAY', 'DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'HYPRLAND_INSTANCE_SIGNATURE',
+       'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', 'XDG_SESSION_DESKTOP', 'SWAYSOCK', 'NIRI_SOCKET')
+
+
+def desktop_env():
+    '''The desktop's environment, for opening SI from SSH: from the systemd user manager, where Hyprland, KDE and GNOME
+    leave it, or else from the sockets in the runtime folder.'''
+    rt = os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'
+    env = {'XDG_RUNTIME_DIR': rt}
+    try:
+        out = subprocess.run(['systemctl', '--user', 'show-environment'], capture_output=True, text=True, timeout=5,
+                             env={**os.environ, 'XDG_RUNTIME_DIR': rt}).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ''
+    for l in out.splitlines():
+        k, _, v = l.partition('=')
+        if k in GUI and v:
+            env[k] = v
+    try:
+        names = os.listdir(rt)
+    except OSError:
+        names = []
+    if 'WAYLAND_DISPLAY' not in env:
+        w = sorted(n for n in names if re.fullmatch(r'wayland-\d+', n))
+        if w:
+            env['WAYLAND_DISPLAY'] = w[0]
+    h = os.path.join(rt, 'hypr')
+    if 'HYPRLAND_INSTANCE_SIGNATURE' not in env and os.path.isdir(h):
+        live = [n for n in os.listdir(h) if os.path.exists(os.path.join(h, n, '.socket.sock'))]
+        if live:
+            env['HYPRLAND_INSTANCE_SIGNATURE'] = max(live, key=lambda n: os.path.getmtime(os.path.join(h, n)))
+    if 'DBUS_SESSION_BUS_ADDRESS' not in env and 'bus' in names:
+        env['DBUS_SESSION_BUS_ADDRESS'] = f'unix:path={rt}/bus'
+    return env if env.get('WAYLAND_DISPLAY') or env.get('DISPLAY') else None
+
+
+def launch(raw):
+    say = lambda o, code: (print(json.dumps(o)) if raw else print(o.get('error') or o.get('ok'), file=sys.stderr if o.get('error') else sys.stdout)) or code
+    s = connect()
+    if s:
+        s.close()
+        return say({'ok': 'SI is already open.', 'running': True}, 0)
+    env = desktop_env()
+    if not env:
+        return say({'error': "Nobody is logged in to this computer's desktop, so SI has nowhere to open. Log in on it first."}, 1)
+    cmd = shlex.split(os.environ['SI_LAUNCH']) if os.environ.get('SI_LAUNCH') else ['electron42', os.path.dirname(os.path.abspath(__file__))]
+    # under the user's service manager, so SI stays open when the SSH connection that opened it ends
+    if shutil.which('systemd-run') and not os.environ.get('SI_LAUNCH'):
+        cmd = ['systemd-run', '--user', '--quiet', '--collect', f'--unit=si-app-{int(time.time())}',
+               *(f'--setenv={k}={v}' for k, v in env.items()), *cmd]
+    try:
+        subprocess.Popen(cmd, env={**os.environ, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        return say({'error': f"SI couldn't be opened: {e.strerror or e}."}, 1)
+    for _ in range(100):
+        time.sleep(0.2)
+        s = connect()
+        if s:
+            s.close()
+            return say({'ok': 'SI is open.', 'running': True}, 0)
+    return say({'error': "SI was opened but didn't answer within 20 seconds."}, 1)
+
+
+def ssh_entry():
+    '''What a paired phone's key runs, whatever it asked for: SI's own commands, and nothing else.'''
+    cmd = os.environ.get('SSH_ORIGINAL_COMMAND', '').split()
+    if cmd[:1] == ['si']:
+        cmd = cmd[1:]
+    if cmd == ['rpc']:
+        return relay('rpc')
+    if cmd == ['launch']:
+        return launch(True)
+    if cmd == ['hello']:
+        s = connect()
+        if s:
+            s.close()
+        print(json.dumps({'ok': True, 'running': bool(s)}))
+        return 0
+    print("This key only opens SI.", file=sys.stderr)
+    return 1
+
+
 def notes_of_text(text):
     return [l for l in text.split('\n') if NOTE.match(l)]
 
@@ -319,18 +462,37 @@ def main(argv):
         return {'remember': remember, 'recall': recall, 'forget': forget}[cmd](rest, raw)
     if cmd == 'run':
         return sirun().main(rest)
+    if cmd in ('rpc', 'watch'):
+        return relay(cmd)
+    if cmd == 'launch':
+        return launch(raw)
+    if cmd == 'ssh':
+        return ssh_entry()
+    wait = cmd == 'ask' and '--wait' in rest
+    rest = [a for a in rest if not (cmd == 'ask' and a == '--wait')]
     if cmd == 'status':
         req = {'cmd': 'status'}
     elif cmd == 'peek':
         req = {'cmd': 'peek', 'id': need(0, 'a session'), 'lines': int(rest[1]) if len(rest) > 1 and rest[1].isdigit() else 40}
     elif cmd == 'transcript':
+        after = rest[rest.index('--after') + 1] if '--after' in rest and rest.index('--after') + 1 < len(rest) else None
+        rest = [a for i, a in enumerate(rest) if a != '--after' and (i == 0 or rest[i - 1] != '--after')]
         req = {'cmd': 'transcript', 'id': need(0, 'a session'), 'count': int(rest[1]) if len(rest) > 1 and rest[1].isdigit() else 10}
+        if after is not None:
+            req['after'] = int(after) if after.isdigit() else sys.exit('si transcript: --after takes a message number.')
     elif cmd == 'send':
         req = {'cmd': 'send', 'id': need(0, 'a session'), 'text': ' '.join(rest[1:]) or sys.exit('si send: give the text to send.')}
     elif cmd == 'open':
         req = {'cmd': 'open', 'id': need(0, 'a session')}
     elif cmd == 'notify':
         req = {'cmd': 'notify', 'text': ' '.join(rest) or sys.exit('si notify: give the text to show.')}
+    elif cmd == 'choose':
+        n = need(1, 'the number of an option')
+        req = {'cmd': 'choose', 'id': need(0, 'a session'), 'n': int(n) if n.isdigit() else sys.exit('si choose: the option is a number, from 1.')}
+    elif cmd == 'ask':
+        req = {'cmd': 'ask', 'text': ' '.join(rest) or sys.exit('si ask: give the question.')}
+    elif cmd == 'projects':
+        req = {'cmd': 'projects'}
     elif cmd == 'start':
         req, task, i = {'cmd': 'start'}, [], 0
         while i < len(rest):
@@ -349,6 +511,8 @@ def main(argv):
         sys.exit(f'si: no command called {cmd}. See si --help.')
 
     r = ask(req)
+    if cmd == 'ask' and wait and not r.get('error'):
+        r = wait_answer(r.get('after') or 0)
     if raw:
         print(json.dumps(r, indent=2))
         return 1 if r.get('error') else 0
@@ -371,7 +535,36 @@ def main(argv):
         print(f"Showing {r.get('title', req['id'])} in SI.")
     elif cmd == 'notify':
         print('Shown in SI.')
+    elif cmd == 'choose':
+        print(f"Chose “{r.get('chose')}” in {r.get('title', req['id'])}.")
+    elif cmd == 'ask':
+        if wait:
+            for m in r.get('messages', []):
+                print(m['text'].strip() + '\n')
+        else:
+            print('Asked SI. Its answer shows in its chat; add --wait to print it here.')
+    elif cmd == 'projects':
+        ps = r.get('projects', [])
+        w = max([len(p['name']) for p in ps] + [7])
+        print('\n'.join(f"{p['name'].ljust(w)}  {p.get('branch') or ''}{' (changed)' if p.get('dirty') else ''}".rstrip() for p in sorted(ps, key=lambda p: p['name'].lower())) or 'No projects in your home folder.')
     return 0
+
+
+def wait_answer(after, most=300):
+    '''SI's answer to what was just asked: its messages after that point, once it has stopped writing for a moment.'''
+    seen, still, t0 = None, 0, time.time()
+    while time.time() - t0 < most:
+        time.sleep(1.5)
+        r = ask({'cmd': 'transcript', 'id': 'main', 'after': after})
+        if r.get('error'):
+            return r
+        got = [m for m in r.get('messages', []) if m['who'] == 'agent']
+        key = json.dumps(r.get('messages', []))
+        still = still + 1 if got and key == seen else 0
+        seen = key
+        if still >= 3:
+            return {'messages': got}
+    return {'error': "SI hasn't answered yet. Its answer will show in its chat."}
 
 
 if __name__ == '__main__':

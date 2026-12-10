@@ -1,0 +1,254 @@
+// What the phone app does for SI's page: pairs, reaches the computer, and passes the page's /rpc lines to `si rpc`
+// there and back. It tells the page where things stand with {"$":"state"} messages, and the page asks it for what
+// only the app can do ({"$":"scan"}, "retry", "launch", "forget", "open"). scripts/shots/relay.js does the same with
+// OpenSSH, for testing in a desktop browser. Plain Dart, so tests run it.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dartssh2/dartssh2.dart';
+
+import 'link.dart';
+import 'pairing.dart';
+
+/// Where the phone keeps the computer it's paired with and its key: the Android keystore, in the app.
+abstract class Store {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
+class Shell {
+  final Store store;
+  /// the phone's camera, or the clipboard: the text of a pairing code, or null if the person backed out
+  final Future<String?> Function() scan, paste;
+  final void Function(String url) open;
+  final String deviceName;
+  /// tests connect to 127.0.0.1 instead of the computer's Tailscale name, and as the user their SSH server runs as
+  final String? address, user;
+
+  Shell({required this.store, required this.scan, required this.paste, required this.open, this.deviceName = 'Phone', this.address, this.user});
+
+  Link? _link;
+  final _pages = <_Page>{};
+  bool _paused = false;
+  String? _pendingLink, _pendingPair;
+
+  Future<(Computer, PhoneKey)?> _paired() async {
+    final c = await store.read('computer'), k = await store.read('key');
+    if (c == null || k == null) return null;
+    try {
+      return (Computer.fromJson(jsonDecode(c) as Map<String, dynamic>), PhoneKey.fromPem(k));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Link?> link() async {
+    final p = await _paired();
+    if (p == null) return null;
+    final (c, k) = p;
+    if (_link == null || _link!.computer.fingerprint != c.fingerprint || _link!.computer.host != c.host) {
+      _link?.close();
+      _link = Link(c, k, address: address, user: user);
+    }
+    return _link;
+  }
+
+  Future<void> forget() async {
+    _link?.close();
+    _link = null;
+    await store.delete('computer');
+    await store.delete('key');
+  }
+
+  /// a page connected to /rpc
+  void attach(WebSocket ws) {
+    final p = _Page(this, ws);
+    _pages.add(p);
+    if (_pendingLink != null) { p.send({r'$': 'link', 'a': {'id': _pendingLink}}); _pendingLink = null; }
+    p.start();
+    if (_pendingPair != null) { final t = _pendingPair!; _pendingPair = null; p._pair(t); }
+  }
+
+  /// `si://session/<id>` from a ping
+  void deepLink(String id) {
+    if (!RegExp(r'^[\w-]{1,64}$').hasMatch(id)) return;
+    final live = _pages.where((p) => !p.closed);
+    if (live.isEmpty) { _pendingLink = id; return; }
+    for (final p in live) { p.send({r'$': 'link', 'a': {'id': id}}); }
+  }
+
+  /// a pairing code that came as a link (the phone's camera app, or a pasted link): pairs on the page that's open
+  void pairLink(String text) {
+    final live = _pages.where((p) => !p.closed);
+    if (live.isEmpty) { _pendingPair = text; return; }
+    live.first._pair(text);
+  }
+
+  /// the app went to the background: stop trying to reach the computer until it's back
+  void pause() => _paused = true;
+
+  /// back in front: check the line, and reach the computer again if it dropped while the phone slept
+  Future<void> resume() async {
+    _paused = false;
+    final l = _link;
+    final ok = l != null && await l.alive();
+    for (final p in _pages.where((p) => !p.closed)) {
+      if (!ok || !p.up) p.connect();
+    }
+  }
+}
+
+class _Page {
+  final Shell shell;
+  final WebSocket ws;
+  SSHSession? _session;
+  StreamSubscription? _out;
+  bool up = false, closed = false, _down = false;
+  Timer? _retry;
+  int _tries = 0;
+  _Page(this.shell, this.ws);
+
+  void send(Map<String, dynamic> o) { if (!closed) ws.add(jsonEncode(o)); }
+  void state(String s, [Map<String, dynamic> more = const {}]) => send({r'$': 'state', 'a': {'s': s, ...more}});
+
+  void start() {
+    ws.listen(_fromPage, onDone: _bye, onError: (_) => _bye(), cancelOnError: true);
+    connect();
+  }
+
+  void _bye() {
+    closed = true;
+    shell._pages.remove(this);
+    _stop();
+  }
+
+  void _stop() {
+    _retry?.cancel();
+    _out?.cancel();
+    _out = null;
+    try { _session?.close(); } catch (_) {}
+    _session = null;
+    up = false;
+  }
+
+  Future<void> connect() async {
+    _stop();
+    _down = false;
+    final link = await shell.link();
+    if (closed) return;
+    if (link == null) return state('unpaired');
+    final host = link.computer.name;
+    state('connecting', {'host': host});
+    try {
+      final s = _session = await link.rpc();
+      var first = true;
+      _out = s.stdout.cast<List<int>>().transform(utf8.decoder).transform(const LineSplitter()).listen((String line) {
+        if (first) {
+          first = false;
+          if (_isDown(line)) { _down = true; state('down', {'host': host}); return; }
+          up = true;
+          _tries = 0;
+          state('up', {'host': host});
+        }
+        send0(line);
+      });
+      s.done.whenComplete(() {
+        if (closed || !identical(_session, s)) return;
+        _session = null;
+        if (_down) return;
+        final was = up;
+        up = false;
+        if (!was) { state('off', {'host': host}); return; }
+        state('connecting', {'host': host});
+        _again();
+      });
+    } on LinkError catch (e) {
+      if (closed) return;
+      state(e.repair ? 'error' : 'off', {'host': host, 'why': e.message, if (e.repair) 'repair': true});
+      if (!e.repair) _again();
+    } catch (e) {
+      if (!closed) state('error', {'host': host, 'why': '$e'});
+    }
+  }
+
+  // try again on its own while the app is in front: soon at first, then every half minute
+  void _again() {
+    _retry?.cancel();
+    if (shell._paused || closed) return;
+    final s = [2, 4, 8, 15, 30][_tries < 4 ? _tries : 4];
+    _tries++;
+    _retry = Timer(Duration(seconds: s), connect);
+  }
+
+  void send0(String line) { if (!closed) ws.add(line); }
+
+  Future<void> _fromPage(dynamic data) async {
+    if (data is! String) return;
+    if (data.startsWith(r'{"$"')) {
+      Map<String, dynamic> m;
+      try { m = jsonDecode(data) as Map<String, dynamic>; } catch (_) { return; }
+      final a = (m['a'] as Map?)?.cast<String, dynamic>() ?? const {};
+      switch (m[r'$']) {
+        case 'scan':
+        case 'paste':
+          final text = await (m[r'$'] == 'scan' ? shell.scan() : shell.paste());
+          if (text == null || closed) return;
+          await _pair(text);
+        case 'retry':
+          _tries = 0;
+          await connect();
+        case 'forget':
+          _stop();
+          await shell.forget();
+          state('unpaired');
+        case 'launch':
+          final link = await shell.link();
+          if (link == null) return state('unpaired');
+          state('launching', {'host': link.computer.name});
+          try {
+            final r = await link.launch();
+            if (r['running'] == true) { await connect(); } else { state('error', {'host': link.computer.name, 'why': r['error'] ?? "SI didn't open."}); }
+          } on LinkError catch (e) {
+            state('off', {'host': link.computer.name, 'why': e.message});
+          } catch (e) {
+            state('error', {'host': link.computer.name, 'why': '$e'});
+          }
+        case 'open':
+          final url = a['url'];
+          if (url is String && RegExp(r'^(https?|ntfy)://').hasMatch(url)) shell.open(url);
+      }
+      return;
+    }
+    final s = _session;
+    if (up && s != null) s.stdin.add(utf8.encode('$data\n'));
+  }
+
+  Future<void> _pair(String text) async {
+    try {
+      final l = PairLink.parse(text);
+      state('pairing', {'host': l.host.split('.').first});
+      final key = PhoneKey.generate('si-phone');
+      final c = await pair(l, key, name: shell.deviceName);
+      await shell.forget();
+      await shell.store.write('key', key.toPem());
+      await shell.store.write('computer', jsonEncode(c.toJson()));
+      await connect();
+    } on PairError catch (e) {
+      state('error', {'why': e.message, 'repair': true});
+    } catch (e) {
+      state('error', {'why': "Pairing didn't work: $e", 'repair': true});
+    }
+  }
+}
+
+/// si rpc's first line is SI's hello, or this: SI isn't running on the computer
+bool _isDown(String line) {
+  try {
+    final o = jsonDecode(line);
+    return o is Map && o['e'] == 'down';
+  } catch (_) {
+    return false;
+  }
+}

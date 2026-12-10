@@ -47,7 +47,13 @@ contextBridge.exposeInMainWorld('si', {
     onState: cb => ipcRenderer.on('tmux:state', (_e, st) => cb(st)),
   },
   transcript: (agent, cwd, since, sid, have, file) => inv('transcript', agent, cwd, since, sid, have, file),
-  sessions: { load: () => inv('sessions:load'), save: list => inv('sessions:save', list) },
+  sessions: { load: () => inv('sessions:load'), save: list => inv('sessions:save', list), onChange: cb => ipcRenderer.on('sessions:changed', (_e, d) => cb(d)) },
+  // SI on your phone: pairing one, pings to it, and keeping this computer awake for it
+  phone: {
+    get: () => inv('phone:get'), set: o => inv('phone:set', o), pair: () => inv('phone:pair'), stop: () => inv('phone:stop'),
+    remove: id => inv('phone:remove', id), test: () => inv('phone:test'), ping: id => ipcRenderer.send('phone:ping', id),
+    onPaired: cb => ipcRenderer.on('phone:paired', (_e, p) => cb(p)),
+  },
   // connectors every agent gets, and sessions on a schedule (app/autohost.js)
   conn: {
     list: () => inv('conn:list'), add: (spec, agents) => inv('conn:add', spec, agents), set: (n, ag, on) => inv('conn:set', n, ag, on), remove: n => inv('conn:remove', n),

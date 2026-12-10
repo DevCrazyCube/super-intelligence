@@ -227,6 +227,15 @@ project they're in. It's off until you turn it on.
   </tr>
 </table>
 
+## SI on your phone
+
+An Android app shows SI as it is on the computer, with the sidebar as a drawer and a row of terminal keys: every
+session, chat, question and terminal, and SI itself. It reaches the computer over SSH through Tailscale; nothing runs
+on the phone. Pair it in Settings → Phone by scanning the code SI shows. The phone's key can open SI and nothing
+else. Two options there are off until you turn them on: pings to the phone when a session needs you (through
+ntfy.sh, saying only that something does), and keeping the computer awake while agents work and it's plugged in.
+How it works, and how to build it: [phone/README.md](phone/README.md).
+
 ## Install
 
 SI is made and tested on Arch Linux with Hyprland. It needs **tmux**, **git**, **Python 3** and **Electron 42**,
@@ -310,6 +319,10 @@ si send <id> <text>                              # type into it and press Enter
 si start --agent claude --project myapp 'add a login page'
 si open <id>                                     # show it in SI
 si notify 'Deploy finished'                      # SI says it on screen
+si choose <id> 1                                 # answer the question it's asking with option 1
+si ask --wait 'what needs me?'                   # ask SI itself, and print its answer
+si projects                                      # the projects in your home folder
+si transcript <id> --after 12                    # only the messages after the 12th
 si remember --project myapp 'The tests need --release'   # keep a note; without --project it's about you
 si recall myapp [words]                          # your notes and the project's, filtered by the words
 si forget --project myapp 2                      # drop a note, by its number or its words

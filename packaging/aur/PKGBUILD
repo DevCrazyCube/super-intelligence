@@ -8,7 +8,10 @@ url='https://github.com/DevCrazyCube/super-intelligence'
 license=('MIT')
 depends=('electron42' 'python' 'git' 'tmux')
 optdepends=('claude-code: Claude Code sessions'
-            'openai-codex-bin: Codex sessions')
+            'openai-codex-bin: Codex sessions'
+            'qrencode: the code a phone scans to pair with SI'
+            'tailscale: reaching SI from your phone'
+            'openssh: reaching SI from your phone')
 # For the AUR, replace this with a download URL for a tagged release, then run updpkgsums.
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')

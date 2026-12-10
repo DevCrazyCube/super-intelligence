@@ -12,3 +12,6 @@
 
 __pycache__/
 node_modules/
+
+# the phone app: its copy of the page (scripts/build.py phone)
+/phone/assets/ui/

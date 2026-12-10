@@ -19,10 +19,13 @@
 | `app/autohost.js` | Builds both with the real system plugged in, and answers the page for them |
 | `app/sirun.py` | `si run <name>`: one run of a session on a schedule, with SI open or closed (standard library only) |
 | `app/ptyhost.py` | The terminal helper (standard library only) |
-| `app/sictl.py` | The `si status`, `si send` and other commands, and `si remember`, `recall` and `forget`, which work on SI's notes without the app (standard library only) |
+| `app/sictl.py` | The `si status`, `si send` and other commands, and `si remember`, `recall` and `forget`, which work on SI's notes without the app (standard library only); `si rpc`, `si launch` and `si ssh` for the phone |
+| `app/remote.js` | The phone's way in: `si rpc` joins the app on its control socket and makes the window's calls, served by the same handlers |
+| `app/phones.js` | Pairing a phone, pings to it through ntfy.sh, and keeping the computer awake while agents work |
+| `phone/` | The Android app (Flutter): SI's own page in a WebView, reaching the computer over SSH; see `phone/README.md` |
 | `app/ui/` | Made from `ui/` by `scripts/build.py`; not in the repository, don't edit it |
 | `packaging/` | The launcher, desktop entry, icon and the Arch `PKGBUILD` |
-| `scripts/build.py` | Copies `ui/` into `app/ui/` for the app |
+| `scripts/build.py` | Copies `ui/` into `app/ui/` for the app, and into `phone/assets/ui/` for the phone (`build.py phone`) |
 | `scripts/dist.sh` | Builds the app and packs `build/si-<version>.tar.gz`, the source the `PKGBUILD` installs |
 | `scripts/shots/` | Makes the README's pictures and recordings (see below) |
 
