@@ -1,0 +1,1128 @@
+// SI main process: the window, the file system, git, tmux-backed terminals and agent transcripts.
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, screen } = require('electron');
+const net = require('net');
+const path = require('path');
+const fs = require('fs');
+const fsp = fs.promises;
+const os = require('os');
+const { spawn, execFile } = require('child_process');
+const { StringDecoder } = require('string_decoder');
+
+const HOME = os.homedir();
+const HUB = path.join(HOME, '.agents');
+const STATE = path.join(HUB, 'si');
+const TRASH = path.join(process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'Trash');
+const PATHS = [path.join(HOME, '.local', 'bin'), path.join(HOME, 'bin'), '/usr/local/bin', '/usr/bin', '/bin'];
+process.env.PATH = [...new Set([...(process.env.PATH || '').split(':').filter(Boolean), ...PATHS])].join(':');
+app.setName('SI');
+
+const err = e => ({ error: (e && (e.message || String(e))).replace(HOME, '~') });
+const absOk = p => typeof p === 'string' && path.isAbsolute(p);
+const run = (cmd, args, opts = {}) => new Promise(res => execFile(cmd, args, { timeout: 15000, maxBuffer: 32 << 20, ...opts }, (e, out, errOut) => res({ code: e ? (e.code ?? 1) : 0, out: String(out || ''), err: String(errOut || '') })));
+const git = (cwd, ...a) => run('git', ['-C', cwd, ...a]);
+const exists = p => fsp.access(p).then(() => true, () => false);
+async function uniq(dir, name) {
+  if (!(await exists(path.join(dir, name)))) return path.join(dir, name);
+  const m = /^(.+?)(\.[^.]*)?$/.exec(name);
+  for (let i = 2; ; i++) { const t = path.join(dir, `${m[1]} (${i})${m[2] || ''}`); if (!(await exists(t))) return t }
+}
+
+let win;
+const shotZoom = () => process.env.SI_SHOT ? Math.max(1, +process.env.SI_SCALE || 1) : 1;
+function createWindow() {
+  win = new BrowserWindow({
+    // SI_SIZE and SI_SCALE size the offscreen test window: offscreen pages always draw at 1x, so at scale 2 the window
+    // is twice the size and the page is zoomed to 200%
+    width: (+(process.env.SI_SIZE || '').split('x')[0] || 1440) * shotZoom(), height: (+(process.env.SI_SIZE || '').split('x')[1] || 920) * shotZoom(), minWidth: 380, minHeight: 480, title: 'SI', show: !process.env.SI_SHOT,
+    // transparent, so the compositor's blur can show through when SI's glass is on; the page paints its own background otherwise
+    transparent: true, backgroundColor: '#00000000', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'si.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, offscreen: !!process.env.SI_SHOT },
+  });
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  // while SI is out on the desktop, closing the window only hides it; SI brings it back when you click it
+  win.on('close', e => { if (buddy && !quitting) { e.preventDefault(); win.hide() } });
+  win.on('closed', () => { win = null });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' } });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url) } });
+  if (process.env.SI_SHOT) {
+    // test hook: SI_SHOT=out.png [SI_TEST=script.js] electron . -> renders offscreen, runs the script, saves the last frame, quits
+    // with SI_SHOT_DIR the script can also log "si:shot <name>" to save what's on screen, and "si:rec <name> [x y w h]" …
+    // "si:rec" to save every frame in between, cut to that part of the page, with the time of each (the README's
+    // pictures and recordings are made this way)
+    let frame = null, rec = null, recN = 0, recBox = null, recT = []; const SD = process.env.SI_SHOT_DIR;
+    // a new window is clamped to the screen; resizing it afterwards isn't, so the pictures can be bigger than the display
+    { const [w, h] = (process.env.SI_SIZE || '1440x920').split('x').map(Number); win.setContentSize(w * shotZoom(), h * shotZoom()) }
+    win.webContents.on('paint', (_e, _d, img) => {
+      frame = img; if (!rec) return;
+      // raw pixels: encoding a PNG here would hold up the page and drop frames; finish.py encodes them afterwards
+      const im = recBox ? img.crop(recBox) : img, sz = im.getSize();
+      if (!recN) fs.writeFileSync(path.join(SD, rec, 'size.txt'), `${sz.width} ${sz.height}`);
+      fs.writeFileSync(path.join(SD, rec, String(++recN).padStart(4, '0') + '.bgra'), im.toBitmap()); recT.push(Date.now());
+    });
+    win.webContents.setFrameRate(+process.env.SI_FPS || 15);
+    if (shotZoom() > 1) win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(shotZoom()));
+    win.webContents.on('console-message', e => {
+      const m = String(e.message || '');
+      if (SD && m.startsWith('si:shot ')) { if (frame) fs.writeFileSync(path.join(SD, m.slice(8).trim() + '.png'), frame.toPNG()); return }
+      if (SD && m.startsWith('si:rec')) {
+        if (rec) fs.writeFileSync(path.join(SD, rec, 'times.txt'), recT.join('\n'));
+        const [n, ...b] = m.slice(6).trim().split(/\s+/).filter(Boolean), k = shotZoom();
+        rec = n || null; recN = 0; recT = []; recBox = b.length === 4 ? { x: Math.round(b[0] * k), y: Math.round(b[1] * k), width: Math.round(b[2] * k), height: Math.round(b[3] * k) } : null;
+        if (rec) { fs.mkdirSync(path.join(SD, rec), { recursive: true }); if (recBox) fs.writeFileSync(path.join(SD, rec, 'crop.txt'), `${recBox.x} ${recBox.y} ${recBox.width} ${recBox.height}`) }
+        return;
+      }
+      if (e.level === 'error' || e.level === 'warning') console.log('console>', m);
+    });
+    win.webContents.on('preload-error', (_e, p, er) => console.log('console> preload', p, er && er.message));
+    win.webContents.once('did-finish-load', async () => {
+      await new Promise(r => setTimeout(r, 1500));
+      if (process.env.SI_TEST) {
+        const out = await win.webContents.executeJavaScript(fs.readFileSync(process.env.SI_TEST, 'utf8')).catch(e => 'ERROR ' + e.message);
+        console.log('SI_TEST>', typeof out === 'string' ? out : JSON.stringify(out));
+      }
+      await new Promise(r => setTimeout(r, 600));
+      if (frame) fs.writeFileSync(process.env.SI_SHOT, frame.toPNG());
+      for (const p of ptys.values()) p.child.kill();
+      app.exit(0);
+    });
+  }
+}
+// one SI at a time: a second launch brings the running window forward instead of fighting over sessions and the control socket
+if (!process.env.SI_SHOT && !app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus() } });
+app.whenReady().then(createWindow);
+let quitting = false;
+app.on('before-quit', () => { quitting = true });
+app.on('window-all-closed', () => app.quit());
+
+ipcMain.on('si:info', e => { e.returnValue = { home: HOME, version: app.getVersion(), host: (process.env.SI_SHOT && process.env.SI_SHOT_HOST) || os.hostname() } });
+
+/* files */
+ipcMain.handle('fs:list', async (_e, dir) => {
+  if (!absOk(dir)) return err('Not a folder path');
+  try {
+    const ents = (await fsp.readdir(dir, { withFileTypes: true })).slice(0, 5000);
+    const entries = await Promise.all(ents.map(async d => {
+      const p = path.join(dir, d.name);
+      try {
+        const s = await fsp.stat(p);
+        const isDir = s.isDirectory();
+        let count, gitRepo;
+        if (isDir) {
+          try { const k = await fsp.readdir(p); count = k.length; gitRepo = k.includes('.git') } catch { count = 0 }
+        }
+        return { name: d.name, dir: isDir, size: isDir ? undefined : s.size, mtime: Math.floor(s.mtimeMs / 1000), count, git: gitRepo || undefined };
+      } catch { return { name: d.name, dir: false, size: 0, mtime: 0 } }
+    }));
+    return { entries };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('fs:readText', async (_e, p, max = 65536) => {
+  if (!absOk(p)) return err('Not a file path');
+  try {
+    const fh = await fsp.open(p, 'r');
+    const buf = Buffer.alloc(Math.min(max, 4 << 20));
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    await fh.close();
+    const b = buf.subarray(0, bytesRead);
+    if (b.includes(0)) return { error: 'This looks like a binary file.' };
+    return { text: b.toString('utf8') };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('fs:writeText', async (_e, p, text) => {
+  if (!absOk(p) || typeof text !== 'string') return err('Not a file path');
+  try { await fsp.mkdir(path.dirname(p), { recursive: true }); await fsp.writeFile(p, text); return { ok: true } } catch (e) { return err(e) }
+});
+ipcMain.handle('fs:move', async (_e, paths, dest, copy) => {
+  if (!Array.isArray(paths) || !paths.every(absOk) || !absOk(dest)) return err('Bad paths');
+  const done = [];
+  try {
+    for (const src of paths) {
+      const rel = path.relative(src, dest);
+      if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) throw new Error(`Can't put “${path.basename(src)}” inside itself.`);
+      if (!copy && path.dirname(src) === dest) continue;
+      const to = await uniq(dest, path.basename(src));
+      if (copy) await fsp.cp(src, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+      else {
+        try { await fsp.rename(src, to) }
+        catch (e) { if (e.code !== 'EXDEV') throw e; await fsp.cp(src, to, { recursive: true, preserveTimestamps: true }); await fsp.rm(src, { recursive: true }) }
+      }
+      done.push({ from: src, to });
+    }
+    return { done };
+  } catch (e) { return { ...err(e), done } }
+});
+ipcMain.handle('fs:rename', async (_e, p, name) => {
+  if (!absOk(p) || typeof name !== 'string' || !name || /[/\0]/.test(name) || name === '.' || name === '..') return err('That name isn’t allowed.');
+  const to = path.join(path.dirname(p), name);
+  if (await exists(to)) return { error: `There’s already an item named “${name}” here.` };
+  try { await fsp.rename(p, to); return { path: to } } catch (e) { return err(e) }
+});
+ipcMain.handle('fs:create', async (_e, p, dir) => {
+  if (!absOk(p)) return err('Bad path');
+  try { if (dir) await fsp.mkdir(p); else await fsp.writeFile(p, '', { flag: 'wx' }); return { ok: true } } catch (e) { return err(e) }
+});
+ipcMain.handle('fs:trash', async (_e, paths) => {
+  if (!Array.isArray(paths) || !paths.every(absOk)) return err('Bad paths');
+  try { for (const p of paths) await shell.trashItem(p); return { ok: true } } catch (e) { return err(e) }
+});
+ipcMain.handle('fs:open', async (_e, p) => { if (!absOk(p)) return err('Bad path'); const r = await shell.openPath(p); return r ? { error: r } : { ok: true } });
+
+/* the freedesktop trash, so items SI trashes show up in Dolphin too and the other way round */
+async function trashInfo(name) {
+  try {
+    const t = await fsp.readFile(path.join(TRASH, 'info', name + '.trashinfo'), 'utf8');
+    const m = /^Path=(.*)$/m.exec(t), d = /^DeletionDate=(.*)$/m.exec(t);
+    return { orig: m ? decodeURIComponent(m[1]) : null, date: d ? Date.parse(d[1]) / 1000 : 0 };
+  } catch { return { orig: null, date: 0 } }
+}
+ipcMain.handle('trash:list', async () => {
+  try {
+    const names = await fsp.readdir(path.join(TRASH, 'files')).catch(() => []);
+    const items = await Promise.all(names.map(async name => {
+      const p = path.join(TRASH, 'files', name);
+      const s = await fsp.lstat(p).catch(() => null);
+      const i = await trashInfo(name);
+      const orig = i.orig && !path.isAbsolute(i.orig) ? path.join(path.dirname(TRASH), i.orig) : i.orig;
+      let count; if (s && s.isDirectory()) count = (await fsp.readdir(p).catch(() => [])).length;
+      return { id: name, name: orig ? path.basename(orig) : name, path: p, orig: orig ? orig.replace(HOME, '~') : '', dir: !!(s && s.isDirectory()), size: s && !s.isDirectory() ? s.size : undefined, mtime: i.date || (s ? Math.floor(s.mtimeMs / 1000) : 0), count };
+    }));
+    return { items: items.sort((a, b) => b.mtime - a.mtime) };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('trash:restore', async (_e, ids) => {
+  try {
+    for (const id of ids) {
+      if (typeof id !== 'string' || id.includes('/')) continue;
+      const i = await trashInfo(id);
+      if (!i.orig) throw new Error(`SI doesn't know where “${id}” came from.`);
+      const orig = path.isAbsolute(i.orig) ? i.orig : path.join(path.dirname(TRASH), i.orig);
+      await fsp.mkdir(path.dirname(orig), { recursive: true });
+      await fsp.rename(path.join(TRASH, 'files', id), await uniq(path.dirname(orig), path.basename(orig)));
+      await fsp.rm(path.join(TRASH, 'info', id + '.trashinfo'), { force: true });
+    }
+    return { ok: true };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('trash:empty', async () => {
+  try {
+    for (const sub of ['files', 'info']) {
+      const d = path.join(TRASH, sub);
+      for (const n of await fsp.readdir(d).catch(() => [])) await fsp.rm(path.join(d, n), { recursive: true, force: true });
+    }
+    return { ok: true };
+  } catch (e) { return err(e) }
+});
+
+/* projects and git */
+function stackOf(names, sub) {
+  const has = (...a) => a.some(x => names.includes(x)), ext = e => names.some(x => x.endsWith(e));
+  if (has('next.config.js', 'next.config.mjs', 'next.config.ts')) return 'Next.js';
+  if (has('ProjectSettings')) return 'Unity';
+  if (has('bukkit.yml', 'server.properties')) return 'Minecraft server';
+  if (has('Cargo.toml')) return 'Rust'; if (has('go.mod')) return 'Go'; if (ext('.csproj')) return 'C#';
+  if (has('Gemfile')) return 'Ruby on Rails'; if (has('vite.config.ts', 'vite.config.js')) return 'Vite';
+  if (has('pyproject.toml', 'requirements.txt', 'setup.py')) return 'Python'; if (has('package.json')) return 'Node';
+  if (has('PKGBUILD')) return 'Arch package'; if (ext('.sh')) return 'Shell scripts';
+  return sub || '';
+}
+async function gitInfo(dir) {
+  const [b, s, c] = await Promise.all([git(dir, 'branch', '--show-current'), git(dir, 'status', '--porcelain'), git(dir, 'log', '-1', '--format=%ct')]);
+  return { branch: b.out.trim() || 'detached', dirty: s.out.split('\n').filter(l => l.trim()).length, commit: parseInt(c.out) || 0 };
+}
+ipcMain.handle('projects', async () => {
+  const dirs = (await fsp.readdir(HOME, { withFileTypes: true })).filter(d => d.isDirectory() && !d.name.startsWith('.'));
+  const out = [];
+  let i = 0;
+  const work = async () => {
+    while (i < dirs.length) {
+      const d = dirs[i++], p = path.join(HOME, d.name);
+      let names; try { names = await fsp.readdir(p) } catch { continue }
+      const isGit = names.includes('.git');
+      const agents = names.includes('AGENTS.md') ? 'AGENTS.md' : names.includes('CLAUDE.md') ? 'CLAUDE.md' : null;
+      if (!isGit && !agents) continue;
+      let sub = '';
+      const kids = names.filter(n => !n.startsWith('.'));
+      if (kids.length === 1) { try { sub = stackOf(await fsp.readdir(path.join(p, kids[0]))) } catch { } }
+      out.push({ name: d.name, stack: stackOf(names, sub), agents, ...(isGit ? await gitInfo(p) : {}) });
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, work));
+  return { projects: out };
+});
+ipcMain.handle('git:diff', async (_e, cwd) => {
+  if (!absOk(cwd)) return err('Bad path');
+  const top = await git(cwd, 'rev-parse', '--show-toplevel');
+  if (top.code) return { files: [] };
+  const [num, untracked] = await Promise.all([git(cwd, 'diff', '--numstat', 'HEAD'), git(cwd, 'ls-files', '--others', '--exclude-standard')]);
+  const files = [];
+  for (const l of num.out.split('\n').filter(Boolean).slice(0, 60)) {
+    const [a, d, ...p] = l.split('\t'); const f = p.join('\t');
+    const diff = await git(cwd, 'diff', 'HEAD', '--', f);
+    const lines = diff.out.split('\n').filter(x => !/^(diff --git|index |--- |\+\+\+ )/.test(x));
+    files.push({ path: f, add: +a || 0, del: +d || 0, diff: lines.length > 400 ? lines.slice(0, 400).join('\n') + `\n@@ ${lines.length - 400} more lines @@` : lines.join('\n') });
+  }
+  for (const f of untracked.out.split('\n').filter(Boolean).slice(0, 30)) {
+    const t = await fsp.readFile(path.join(cwd, f), 'utf8').catch(() => '');
+    const lines = t.replace(/\n$/, '').split('\n');
+    files.push({ path: f, add: t ? lines.length : 0, del: 0, isNew: true, diff: t.includes('\0') ? null : lines.slice(0, 200).map(x => '+' + x).join('\n') + (lines.length > 200 ? `\n@@ ${lines.length - 200} more lines @@` : '') });
+  }
+  return { files };
+});
+ipcMain.handle('git:worktree', async (_e, repo, branch, dir) => {
+  if (!absOk(repo) || !absOk(dir) || !/^[\w./-]+$/.test(branch)) return err('That branch name isn’t allowed.');
+  await fsp.mkdir(path.dirname(dir), { recursive: true });
+  let r = await git(repo, 'worktree', 'add', '-b', branch, dir);
+  if (r.code && /already exists/.test(r.err)) r = await git(repo, 'worktree', 'add', dir, branch);
+  return r.code ? { error: r.err.trim().split('\n').pop() } : { path: dir };
+});
+
+/* agents, skills and the hub */
+async function which(cmd) { for (const d of process.env.PATH.split(':')) { if (await exists(path.join(d, cmd))) return true } return false }
+ipcMain.handle('which', async () => ({ claude: await which('claude'), codex: await which('codex'), gemini: await which('gemini'), tmux: await which('tmux') }));
+const TOOLS = { claude: path.join(HOME, '.claude', 'skills'), codex: path.join(HOME, '.codex', 'skills') };
+async function linkState(dir, name) {
+  try { const s = await fsp.lstat(path.join(dir, name)); return s.isSymbolicLink() ? 'link' : 'copy' } catch { return null }
+}
+ipcMain.handle('skills', async () => {
+  const root = path.join(HUB, 'skills');
+  const names = (await fsp.readdir(root, { withFileTypes: true }).catch(() => [])).filter(d => d.isDirectory() || d.isSymbolicLink()).map(d => d.name);
+  const skills = await Promise.all(names.map(async name => {
+    const t = await fsp.readFile(path.join(root, name, 'SKILL.md'), 'utf8').catch(() => '');
+    const fm = /^---\n([\s\S]*?)\n---/.exec(t);
+    let desc = '';
+    if (fm) {
+      const m = /^description:\s*(>-?|\|-?)?\s*(.*)$/m.exec(fm[1]);
+      if (m) {
+        if (m[1]) { const after = fm[1].slice(fm[1].indexOf(m[0]) + m[0].length).split('\n'); desc = after.filter(l => /^\s+\S/.test(l)).map(l => l.trim()).join(' ') }
+        else desc = m[2].replace(/^["']|["']$/g, '');
+      }
+    }
+    return { name, desc: desc.slice(0, 160), tokens: Math.ceil(desc.length / 4), claude: await linkState(TOOLS.claude, name), codex: await linkState(TOOLS.codex, name) };
+  }));
+  return { skills: skills.sort((a, b) => a.name.localeCompare(b.name)) };
+});
+ipcMain.handle('skills:link', async (_e, tool) => {
+  const dir = TOOLS[tool]; if (!dir) return err('Unknown tool');
+  try {
+    await fsp.mkdir(dir, { recursive: true });
+    let linked = 0;
+    for (const name of await fsp.readdir(path.join(HUB, 'skills'))) {
+      if (await linkState(dir, name)) continue;
+      await fsp.symlink(path.join(HUB, 'skills', name), path.join(dir, name)); linked++;
+    }
+    return { linked };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('skills:toggle', async (_e, name, tool, on) => {
+  const dir = TOOLS[tool]; if (!dir || /[/\0]/.test(name)) return err('Unknown skill');
+  const p = path.join(dir, name), state = await linkState(dir, name);
+  try {
+    if (on && !state) { await fsp.mkdir(dir, { recursive: true }); await fsp.symlink(path.join(HUB, 'skills', name), p) }
+    else if (!on && state === 'link') await fsp.unlink(p);
+    else if (!on && state === 'copy') return { error: `${name} is a separate copy in ${dir.replace(HOME, '~')}. Remove it there to manage it from SI.` };
+    return { ok: true };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('hub:files', async () => {
+  const files = [];
+  async function walk(d, rel, depth) {
+    for (const e of await fsp.readdir(d, { withFileTypes: true }).catch(() => [])) {
+      if (depth === 0 && ['skills', 'worktrees', 'si'].includes(e.name)) continue;
+      const r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory() && depth < 2) await walk(path.join(d, e.name), r, depth + 1);
+      else if (e.isFile() && /\.(md|json|toml|ya?ml|txt)$/i.test(e.name)) files.push({ rel: r, size: (await fsp.stat(path.join(d, e.name))).size });
+    }
+  }
+  await walk(HUB, '', 0);
+  return { files: files.sort((a, b) => (a.rel === 'AGENTS.md' ? -1 : b.rel === 'AGENTS.md' ? 1 : a.rel.localeCompare(b.rel))) };
+});
+ipcMain.handle('sessions:load', async () => { try { return { sessions: JSON.parse(await fsp.readFile(path.join(STATE, 'sessions.json'), 'utf8')) } } catch { return { sessions: [] } } });
+ipcMain.handle('sessions:save', async (_e, list) => { try { await fsp.mkdir(STATE, { recursive: true }); await fsp.writeFile(path.join(STATE, 'sessions.json'), JSON.stringify(list, null, 2)); return { ok: true } } catch (e) { return err(e) } });
+ipcMain.handle('tmux:list', async () => { const r = await run('tmux', ['list-sessions', '-F', '#{session_name}']); return { names: r.code ? [] : r.out.split('\n').filter(Boolean) } });
+
+/* transcripts: what Claude Code and Codex write to disk, turned into chat messages */
+const short = v => typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
+function toolLine(name, input = {}) {
+  const k = { Bash: 'Ran', Read: 'Read', Edit: 'Edit', MultiEdit: 'Edit', Write: 'Create', Grep: 'Search', Glob: 'Search', WebFetch: 'Fetch', WebSearch: 'Search', shell: 'Ran', exec_command: 'Ran', apply_patch: 'Edit', local_shell: 'Ran' }[name] || name;
+  let x = input.command || input.cmd || input.file_path || input.path || input.pattern || input.url || input.query || input.description || '';
+  if (Array.isArray(x)) x = x.join(' ');
+  x = short(x).replace(HOME, '~');
+  return { r: 't', k, x: x.length > 160 ? x.slice(0, 157) + '…' : x, d: '', o: '' };
+}
+async function newest(dir, since, filter) {
+  const names = (await fsp.readdir(dir).catch(() => [])).filter(n => n.endsWith('.jsonl'));
+  const st = await Promise.all(names.map(async n => ({ n, s: await fsp.stat(path.join(dir, n)).catch(() => null) })));
+  const c = st.filter(x => x.s && x.s.mtimeMs >= since).sort((a, b) => b.s.mtimeMs - a.s.mtimeMs);
+  for (const x of c) { const p = path.join(dir, x.n); if (!filter || await filter(p)) return p }
+  return null;
+}
+/* transcripts, read incrementally: each file's parsed messages are kept with the byte offset read so far, so a poll
+   only reads what was appended. A long Claude transcript is hundreds of MB, mostly images SI never shows. */
+const TX = new Map(), RES = new Map();
+function txParse(agent, o, msgs) {
+  if (agent === 'claude') {
+    if (o.isMeta || o.isSidechain) return;
+    const c = o.message && o.message.content;
+    if (o.type === 'user') {
+      // Claude Code writes a stop as a user message; show it as a note instead
+      const put = x => msgs.push(/^\[Request interrupted by user/.test(x) ? { r: 'n', x: 'You stopped it.' } : { r: 'u', x });
+      if (typeof c === 'string') { if (!/^<(command|local-command|system)/.test(c)) put(c) }
+      else if (Array.isArray(c)) for (const b of c) { if (b.type === 'text' && !/^<(command|system)/.test(b.text)) put(b.text) }
+    } else if (o.type === 'assistant' && Array.isArray(c)) {
+      for (const b of c) {
+        if (b.type === 'text' && b.text.trim()) msgs.push({ r: 'a', x: b.text });
+        else if (b.type === 'tool_use') msgs.push(toolLine(b.name, b.input));
+      }
+    }
+    return;
+  }
+  const p = o.payload || {};
+  if (o.type !== 'response_item') return;
+  if (p.type === 'message') {
+    const t = (p.content || []).map(b => b.text || '').join('').trim();
+    if (!t || /^<(environment_context|user_instructions|permissions)/.test(t)) return;
+    msgs.push({ r: p.role === 'user' ? 'u' : 'a', x: t });
+  } else if (p.type === 'function_call' || p.type === 'custom_tool_call' || p.type === 'local_shell_call') {
+    let input = {}; try { input = JSON.parse(p.arguments || p.input || '{}') } catch { input = { command: p.input || '' } }
+    if (p.action && p.action.command) input = { command: p.action.command };
+    msgs.push(toolLine(p.name || 'shell', input));
+  }
+}
+async function txRead(file, agent) {
+  const st = await fsp.stat(file);
+  let c = TX.get(file);
+  if (!c || c.agent !== agent || st.size < c.off) { c = { agent, off: 0, rest: '', dec: new StringDecoder('utf8'), msgs: [] }; TX.set(file, c) }
+  c.used = Date.now();
+  if (st.size > c.off) {
+    if (!c.busy) c.busy = (async () => {
+      const fh = await fsp.open(file, 'r'), buf = Buffer.allocUnsafe(1 << 20);
+      try {
+        for (;;) {
+          const { bytesRead } = await fh.read(buf, 0, buf.length, c.off); if (!bytesRead) break;
+          c.off += bytesRead;
+          const parts = (c.rest + c.dec.write(buf.subarray(0, bytesRead))).split('\n'); c.rest = parts.pop();
+          // screenshots come back as megabytes of base64 the chat never shows: drop them before parsing
+          for (let l of parts) { if (!l) continue; if (l.length > 65536) l = l.replace(/"data":"[A-Za-z0-9+\/=]{4096,}"/g, '"data":""'); let o; try { o = JSON.parse(l) } catch { continue } txParse(agent, o, c.msgs) }
+        }
+      } finally { await fh.close(); c.busy = null }
+    })();
+    await c.busy;
+  }
+  // keep the few most recently read
+  if (TX.size > 6) { let old = null; for (const [k, v] of TX) if (!old || v.used < old[1].used) old = [k, v]; TX.delete(old[0]) }
+  return c;
+}
+// which file a session writes to; looked up again at most every 15 s when SI doesn't know its id
+async function txFile(agent, cwd, since, sid) {
+  const key = `${agent}|${cwd}|${sid || ''}|${since}`, hit = RES.get(key);
+  if (hit && (hit.f && sid || Date.now() - hit.t < 15000)) return hit.f;
+  let f = null;
+  if (agent === 'claude') {
+    const cdir = path.join(HOME, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+    const known = sid && /^[\w-]+$/.test(sid) ? path.join(cdir, sid + '.jsonl') : null;
+    f = known && await exists(known) ? known : await newest(cdir, since);
+  } else if (agent === 'codex') {
+    const d = new Date(), day = n => { const x = new Date(d - n * 864e5); return path.join(HOME, '.codex', 'sessions', String(x.getFullYear()), String(x.getMonth() + 1).padStart(2, '0'), String(x.getDate()).padStart(2, '0')) };
+    f = sid ? await codexFile(sid) : null;
+    for (const n of f ? [] : [0, 1]) {
+      f = await newest(day(n), since, async p => { const first = (await fsp.readFile(p, 'utf8')).split('\n', 1)[0]; try { const o = JSON.parse(first); return (o.payload && o.payload.cwd) === cwd } catch { return false } });
+      if (f) break;
+    }
+  }
+  RES.set(key, { f, t: Date.now() });
+  return f;
+}
+async function transcriptOf(agent, cwd, since, sid) {
+  try {
+    const file = await txFile(agent, cwd, since, sid);
+    if (!file) return { msgs: [] };
+    return { msgs: (await txRead(file, agent)).msgs, file };
+  } catch (e) { return err(e) }
+}
+// the window says what it already has, and gets only what's new (or everything, when the file changed)
+ipcMain.handle('transcript', async (_e, agent, cwd, since, sid, have, hfile) => {
+  const r = await transcriptOf(agent, cwd, since, sid);
+  if (r.error || !r.file) return r.error ? r : { total: 0, msgs: [], reset: !!hfile, file: null };
+  const n = r.msgs.length, reset = r.file !== hfile || !(have <= n);
+  if (!reset) return { file: r.file, total: n, reset: false, msgs: have < n ? r.msgs.slice(have) : [] };
+  // a very long conversation opens with its most recent part
+  const from = Math.max(0, n - 3000), first = r.msgs.find(m => m.r === 'u');
+  return { file: r.file, total: n, reset: true, base: from, msgs: r.msgs.slice(from), first: first ? first.x.slice(0, 200) : '' };
+});
+
+/* sessions live in tmux, detached. SI attaches a terminal (the pty helper running `tmux attach`) only while you look at
+   one; otherwise it watches them all with one batched capture every couple of seconds, so a session you aren't looking
+   at costs no process and no stream of redraws. */
+const TNAME = /^[\w.-]{1,64}$/;
+const tenv = () => { const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', SI_CTL: CTL }; for (const k of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_IS_DEV', 'ELECTRON_FORCE_IS_PACKAGED', 'CHROME_DESKTOP', 'GOOGLE_API_KEY']) delete env[k]; return env };
+const runIn = (cmd, args, input) => new Promise(res => { const c = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'pipe'] }); let e = ''; c.stderr.on('data', b => e += b); c.on('error', x => res({ code: 1, err: x.message })); c.on('close', code => res({ code, err: e })); c.stdin.end(input) });
+ipcMain.handle('tmux:start', async (_e, o) => {
+  const { id, name, cwd, args = [], cols = 120, rows = 32 } = o || {};
+  if (typeof id !== 'string' || !TNAME.test(name || '') || !absOk(cwd) || !Array.isArray(args)) return err('Bad session');
+  if (!(await exists(cwd))) return { error: `${cwd.replace(HOME, '~')} doesn't exist.` };
+  if (!(await run('tmux', ['has-session', '-t', '=' + name])).code) return { ok: true, existed: true };
+  const r = await run('tmux', ['new-session', '-d', '-s', name, '-c', cwd, '-x', String(Math.max(40, cols | 0)), '-y', String(Math.max(10, rows | 0)), '-e', `SI_SESSION=${id}`, '-e', `SI_CTL=${CTL}`, ...(args.length ? [quote(args)] : [])], { env: tenv() });
+  if (r.code) return { error: (r.err || r.out).trim() || "tmux couldn't start the session." };
+  tmKick(); return { ok: true };
+});
+// type a message and press Enter; several lines go in as one paste, so they arrive whole
+ipcMain.handle('tmux:send', async (_e, name, text, enter = true) => {
+  if (!TNAME.test(name || '') || typeof text !== 'string' || text.length > 200000) return err('Bad session');
+  const t = `=${name}:`;
+  if (/[\r\n]/.test(text)) {
+    const b = 'si-paste-' + Date.now().toString(36);
+    const l = await runIn('tmux', ['load-buffer', '-b', b, '-'], text.replace(/\r\n?/g, '\n')); if (l.code) return { error: (l.err || '').trim() || "Couldn't send that." };
+    await run('tmux', ['paste-buffer', '-p', '-d', '-b', b, '-t', t]);
+    await new Promise(r => setTimeout(r, 120));
+  } else if (text) { const r = await run('tmux', ['send-keys', '-t', t, '-l', '--', text]); if (r.code) return { error: (r.err || '').trim() || "Couldn't send that." } }
+  if (enter) await run('tmux', ['send-keys', '-t', t, 'Enter']);
+  tmKick(1200); return { ok: true };
+});
+ipcMain.handle('tmux:keys', async (_e, name, key) => { if (!TNAME.test(name || '') || !/^[\w-]{1,12}$/.test(key || '')) return err('Bad key'); await run('tmux', ['send-keys', '-t', `=${name}:`, key]); tmKick(800); return { ok: true } });
+ipcMain.handle('tmux:kill', async (_e, name) => { if (!TNAME.test(name || '')) return err('Bad session'); await run('tmux', ['kill-session', '-t', '=' + name]); tmKick(); return { ok: true } });
+// every tmux session, with the conversation a Claude Code or Codex one is running, so SI can find sessions it lost
+ipcMain.handle('tmux:info', async () => {
+  const r = await run('tmux', ['list-sessions', '-F', '#{session_name}\t#{session_path}\t#{session_created}\t#{pane_pid}\t#{pane_current_command}']);
+  if (r.code) return { list: [] };
+  const argsOf = async pid => { try { return (await fsp.readFile(`/proc/${pid}/cmdline`, 'utf8')).split('\0').filter(Boolean) } catch { return [] } };
+  const kids = async pid => { try { return (await fsp.readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).split(/\s+/).filter(Boolean) } catch { return [] } };
+  const list = [];
+  for (const l of r.out.split('\n')) {
+    const [name, cwd, created, pid, cmd] = l.split('\t'); if (!name) continue;
+    let sid = null, agent = /^(claude|codex|gemini)$/.test(cmd) ? cmd : null;
+    for (const p of [pid, ...(await kids(pid))]) {
+      const a = await argsOf(p), j = a.findIndex(x => x === '--resume' || x === '--session-id' || x === 'resume');
+      // Gemini CLI (and some installs of the others) run under node: the program is in the arguments
+      if (!agent) { const b = a.slice(0, 3).map(x => path.basename(x)).join(' '), m = b.match(/\b(claude|codex|gemini)\b/); if (m) agent = m[1] }
+      if (j >= 0 && /^[\w-]{8,}$/.test(a[j + 1] || '')) { sid = a[j + 1]; if (!agent) agent = a.some(x => /codex/.test(x)) ? 'codex' : 'claude'; break }
+    }
+    let title = '';
+    if (sid && agent === 'claude') { const f = path.join(HOME, '.claude', 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), sid + '.jsonl'); const s = await fsp.stat(f).catch(() => null); if (s) { const i = await claudeInfo(f, s.size).catch(() => null); if (i) title = i.title } }
+    list.push({ name, path: cwd, created: +created || 0, cmd, agent, sid, title });
+  }
+  return { list };
+});
+/* is the agent waiting on a choice? Only a live menu counts: numbered options at the very bottom of the pane with exactly
+   one under the cursor. Matching phrases anywhere misfired on commands that merely showed those words. */
+const OPT = /^([❯›>●▶→]\s*)?(\d{1,2})[.)]\s+(.+)$/, RULE = /^[─━═╌┄\-_╭╰]{6,}/;
+function askOf(txt) {
+  const L = txt.split('\n').map(l => l.replace(/^[\s│┃║]+|[\s│┃║]+$/g, '')).slice(-48);
+  let end = -1;
+  for (let i = L.length - 1, seen = 0; i >= 0 && seen < 6; i--) { if (!L[i]) continue; if (OPT.test(L[i])) { end = i; break } seen++ }
+  if (end < 0) { // a plain yes/no question on the last line
+    const last = L.filter(Boolean).pop() || '';
+    return /(\(y\/n\)|\[y\/n\])\s*:?\s*$/i.test(last) ? { q: last.replace(/\s*(\(y\/n\)|\[y\/n\])\s*:?\s*$/i, ''), ctx: '', yn: true, opts: [{ label: 'Yes' }, { label: 'No' }] } : null;
+  }
+  const opts = []; let i = end, gap = 0;
+  for (; i >= 0; i--) {
+    const m = L[i].match(OPT);
+    if (m) { opts.unshift({ n: +m[2], label: m[3].replace(/\s+/g, ' ').trim(), on: !!m[1] }); gap = 0; continue }
+    if (!L[i] || RULE.test(L[i]) || /\?\s*$/.test(L[i]) || ++gap > 2) break; // an option's description line
+  }
+  if (opts.length < 2 || opts.some((o, k) => o.n !== k + 1) || opts.filter(o => o.on).length !== 1) return null;
+  // under a live menu there's at most a key hint; an input line or a new message there means this is old output
+  const foot = L.slice(end + 1).filter(Boolean);
+  if (foot.length > 3 || foot.some(l => /^[❯›>](\s|$)/.test(l) || /^●/.test(l))) return null;
+  let q = '', j = i; for (; j >= 0 && j > i - 10; j--) { if (RULE.test(L[j])) break; if (/\?\s*$/.test(L[j]) || /^(Allow|Approve|Confirm)\b/i.test(L[j])) { q = L[j]; break } }
+  if (/^⎿/.test(q)) return null;
+  const ctx = q ? L.slice(j + 1, i + 1).filter(Boolean) : [];
+  if (q) for (let k = j - 1, up = []; k >= 0 && up.length < 8; k--) { if (RULE.test(L[k]) || /^[❯›>]\s/.test(L[k])) break; if (L[k] || up.length) { up.unshift(L[k]); ctx.unshift(L[k]) } }
+  return { q: q || 'Choose an option', ctx: ctx.join('\n').replace(/\n{3,}/g, '\n\n').trim(), opts: opts.map(({ label, on }) => ({ label, on })) };
+}
+const capture = async name => { const c = await run('tmux', ['capture-pane', '-p', '-J', '-t', `=${name}:`]); return c.code ? null : c.out };
+// pick an option the way a person would: move the cursor, make sure it landed on the right one, then press Enter
+ipcMain.handle('tmux:choose', async (_e, name, i, label) => {
+  if (!TNAME.test(name || '') || !Number.isInteger(i) || i < 0 || i > 20 || typeof label !== 'string') return err('Bad choice');
+  const t = `=${name}:`, now = async () => askOf((await capture(name)) || '');
+  let a = await now();
+  if (!a || !a.opts[i] || a.opts[i].label !== label) return { error: 'That question changed. Have a look in Terminal.' };
+  if (a.yn) { await run('tmux', ['send-keys', '-t', t, '-l', i ? 'n' : 'y']); await run('tmux', ['send-keys', '-t', t, 'Enter']); tmKick(400); return { ok: true } }
+  for (let tries = 0; tries < 3; tries++) {
+    const cur = a.opts.findIndex(o => o.on); if (cur === i) break;
+    const d = i - cur; await run('tmux', ['send-keys', '-t', t, ...Array(Math.abs(d)).fill(d > 0 ? 'Down' : 'Up')]);
+    await new Promise(r => setTimeout(r, 160)); a = await now();
+    if (!a || !a.opts[i] || a.opts[i].label !== label) return { error: 'That question changed. Have a look in Terminal.' };
+  }
+  if (!a.opts[i].on) return { error: "Couldn't select that option. Answer it in Terminal." };
+  await run('tmux', ['send-keys', '-t', t, 'Enter']); tmKick(400); return { ok: true };
+});
+let tmWatch = [], tmTimer = null, tmBusy = false;
+const tmSeen = new Map();
+ipcMain.on('tmux:watch', (_e, list) => { tmWatch = Array.isArray(list) ? list.filter(x => x && typeof x.id === 'string' && TNAME.test(x.name || '')).slice(0, 80) : []; tmKick() });
+function tmKick(ms = 0) { clearTimeout(tmTimer); tmTimer = setTimeout(tmPoll, ms) }
+async function tmPoll() {
+  tmTimer = null;
+  if (!tmWatch.length || !win || win.isDestroyed() || tmBusy) return;
+  tmBusy = true;
+  try {
+    const ls = await run('tmux', ['list-sessions', '-F', '#{session_name}\t#{session_activity}']), act = new Map();
+    if (!ls.code) for (const l of ls.out.split('\n')) { const [n, a] = l.split('\t'); if (n) act.set(n, (+a || 0) * 1000) }
+    const live = tmWatch.filter(x => act.has(x.name)), cap = {};
+    if (live.length) {
+      const args = []; for (const x of live) args.push(...(args.length ? [';'] : []), 'display-message', '-p', '-t', `=${x.name}:`, `\x1e${x.name}`, ';', 'capture-pane', '-p', '-J', '-t', `=${x.name}:`);
+      let r = await run('tmux', args);
+      // one session vanishing mid-command stops the chain; then ask one by one
+      if (r.code) { r = { out: '' }; for (const x of live) { const c = await run('tmux', ['capture-pane', '-p', '-J', '-t', `=${x.name}:`]); if (!c.code) r.out += `\x1e${x.name}\n${c.out}` } }
+      for (const part of r.out.split('\x1e').slice(1)) { const nl = part.indexOf('\n'); cap[part.slice(0, nl)] = part.slice(nl + 1) }
+    }
+    const out = {};
+    for (const x of tmWatch) {
+      const alive = act.has(x.name), txt = cap[x.name] || '', ask = alive ? askOf(txt) : null, asking = !!ask;
+      const lines = txt.split('\n').map(l => l.trimEnd()).filter(l => l.trim()).slice(-12), at = act.get(x.name) || 0;
+      const sig = `${alive}|${asking}|${at}|${lines.join('\n')}`;
+      if (tmSeen.get(x.id) !== sig) { tmSeen.set(x.id, sig); out[x.id] = { alive, asking, ask, lines, act: at } }
+    }
+    if (Object.keys(out).length) win.webContents.send('tmux:state', out);
+  } finally { tmBusy = false }
+  if (!tmTimer) tmKick(win && !win.isDestroyed() && win.isVisible() && win.isFocused() ? 1500 : 3000);
+}
+
+/* terminals: one python pty helper per session, inside tmux when it's installed */
+const ptys = new Map();
+const quote = a => a.map(x => /^[\w@%+=:,./-]+$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`).join(' ');
+ipcMain.handle('pty:spawn', async (_e, o) => {
+  const { id, cwd, args = [], tmux, attach, cols = 120, rows = 32 } = o || {};
+  if (typeof id !== 'string' || !absOk(cwd)) return err('Bad session');
+  if (!attach && !(await exists(cwd))) return { error: `${cwd.replace(HOME, '~')} doesn't exist.` };
+  const sh = process.env.SHELL || '/bin/bash';
+  let argv = args.length ? args : [sh, '-l'];
+  if (tmux) argv = attach ? ['tmux', 'attach-session', '-t', '=' + tmux] : ['tmux', 'new-session', '-A', '-s', tmux, '-c', cwd, '-e', `SI_SESSION=${id}`, '-e', `SI_CTL=${CTL}`, ...(args.length ? [quote(args)] : [])];
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', SI_SESSION: id, SI_CTL: CTL };
+  for (const k of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_IS_DEV', 'ELECTRON_FORCE_IS_PACKAGED', 'CHROME_DESKTOP', 'GOOGLE_API_KEY']) delete env[k];
+  const child = spawn('python3', ['-I', path.join(__dirname, 'ptyhost.py'), String(cols), String(rows), cwd, '--', ...argv], { cwd, env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
+  const dec = new StringDecoder('utf8');
+  const send = d => { if (win && !win.isDestroyed()) win.webContents.send('pty:data', id, d) };
+  child.stdout.on('data', b => send(dec.write(b)));
+  child.stderr.on('data', b => send(b.toString('utf8')));
+  child.on('exit', code => { ptys.delete(id); if (win && !win.isDestroyed()) win.webContents.send('pty:exit', id, code || 0) });
+  child.on('error', e => send(`\r\nSI couldn't start the terminal: ${e.message}\r\n`));
+  ptys.set(id, { child, tmux });
+  return { ok: true };
+});
+ipcMain.on('pty:write', (_e, id, d) => { const p = ptys.get(id); if (p && typeof d === 'string') p.child.stdin.write(d) });
+ipcMain.on('pty:resize', (_e, id, c, r) => { const p = ptys.get(id); if (p && c > 0 && r > 0) p.child.stdio[3].write(`${c | 0} ${r | 0}\n`) });
+ipcMain.handle('pty:kill', async (_e, id, endTmux) => {
+  const p = ptys.get(id);
+  if (p && p.tmux && endTmux) await run('tmux', ['kill-session', '-t', p.tmux]);
+  if (p) p.child.kill('SIGHUP');
+  return { ok: true };
+});
+app.on('before-quit', () => {
+  for (const p of ptys.values()) p.child.kill('SIGHUP');
+  for (const s of SCANS.values()) if (s.tmp) fs.rmSync(s.tmp, { recursive: true, force: true });
+});
+
+/* glass: follow the compositor. On Hyprland, read decoration:blur and listen for config reloads, so turning
+   blur on or off there flips SI between glass and solid without a restart. */
+let LOOK = null;
+async function readLook() {
+  // pictures for the README are taken off screen, with no compositor; SI_SHOT_GLASS draws them as SI looks with blur on
+  if (process.env.SI_SHOT && process.env.SI_SHOT_GLASS) return { compositor: 'Hyprland', blur: true, opacity: 1 };
+  if (process.env.HYPRLAND_INSTANCE_SIGNATURE) {
+    const g = async o => { const r = await run('hyprctl', ['getoption', o, '-j']); try { return JSON.parse(r.out) } catch { return null } };
+    const [b, a] = await Promise.all([g('decoration:blur:enabled'), g('decoration:active_opacity')]);
+    const on = b && (b.bool ?? b.int ?? b.value);
+    return { compositor: 'Hyprland', blur: on === true || on === 1 || on === '1', opacity: a ? (a.float ?? 1) : 1 };
+  }
+  if (/KDE/i.test(process.env.XDG_CURRENT_DESKTOP || '')) {
+    // KWin only blurs windows that ask for it over its own protocol, which Electron doesn't speak yet
+    return { compositor: 'KWin', blur: false };
+  }
+  return { compositor: null, blur: false };
+}
+async function pushLook() { LOOK = await readLook(); if (win && !win.isDestroyed()) win.webContents.send('look', LOOK) }
+function watchHyprland(tries = 0) {
+  const sig = process.env.HYPRLAND_INSTANCE_SIGNATURE; if (!sig || tries > 5) return;
+  const sock = path.join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`, 'hypr', sig, '.socket2.sock');
+  const c = net.createConnection(sock); let buf = '';
+  c.on('data', d => { buf += d; const lines = buf.split('\n'); buf = lines.pop(); if (lines.some(l => l.startsWith('configreloaded>>'))) pushLook() });
+  c.on('error', () => {});
+  c.on('close', () => setTimeout(() => watchHyprland(tries + 1), 4000));
+}
+app.whenReady().then(() => watchHyprland());
+ipcMain.handle('look', async () => LOOK || (LOOK = await readLook()));
+
+/* resuming: recent Claude Code and Codex conversations, and tmux sessions SI didn't start */
+async function headLines(f, bytes) {
+  const fh = await fsp.open(f, 'r'); const buf = Buffer.alloc(bytes);
+  const { bytesRead } = await fh.read(buf, 0, bytes, 0); await fh.close();
+  const lines = buf.subarray(0, bytesRead).toString('utf8').split('\n'); if (bytesRead === bytes) lines.pop(); return lines;
+}
+async function tailLines(f, size, bytes) {
+  const fh = await fsp.open(f, 'r'); const n = Math.min(bytes, size); const buf = Buffer.alloc(n);
+  await fh.read(buf, 0, n, size - n); await fh.close(); const lines = buf.toString('utf8').split('\n'); lines.shift(); return lines;
+}
+const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+const textOf = c => typeof c === 'string' ? c : Array.isArray(c) ? ((c.find(b => b.type === 'text' || b.type === 'input_text') || {}).text || '') : '';
+async function claudeInfo(f, size) {
+  let cwd, branch, first, title;
+  const scan = lines => { for (const l of lines) { let o; try { o = JSON.parse(l) } catch { continue }
+    if (o.type === 'ai-title' && o.aiTitle) title = o.aiTitle;
+    else if (o.type === 'summary' && o.summary && !title) title = o.summary;
+    else if (o.type === 'user' && !o.isMeta && !o.isSidechain) { cwd = cwd || o.cwd; branch = branch || o.gitBranch;
+      const t = textOf(o.message && o.message.content); if (!first && t && !/^\s*</.test(t)) first = t } } };
+  scan(await headLines(f, Math.min(size, 384 << 10)));
+  if (!title && size > 384 << 10) scan(await tailLines(f, size, 96 << 10));
+  if (!cwd || !(title || first)) return null;
+  return { cwd, branch: branch || null, title: oneLine(title || first) };
+}
+async function codexInfo(f) {
+  let id, cwd, first;
+  for (const l of await headLines(f, 256 << 10)) { let o; try { o = JSON.parse(l) } catch { continue }
+    const p = o.payload || {};
+    if (o.type === 'session_meta') { id = p.id || p.session_id; cwd = p.cwd }
+    else if (!first && o.type === 'response_item' && p.type === 'message' && p.role === 'user') { const t = textOf(p.content); if (t && !/^\s*</.test(t)) first = t }
+    else if (!first && o.type === 'event_msg' && p.type === 'user_message' && p.message) first = p.message;
+    if (id && first) break }
+  return id && cwd ? { id, cwd, title: oneLine(first || 'Codex session') } : null;
+}
+async function codexFiles(limit) {
+  const root = path.join(HOME, '.codex', 'sessions'), out = [];
+  const desc = async d => (await fsp.readdir(d).catch(() => [])).sort().reverse();
+  for (const y of await desc(root)) for (const m of await desc(path.join(root, y))) for (const d of await desc(path.join(root, y, m))) {
+    for (const f of await desc(path.join(root, y, m, d))) if (f.endsWith('.jsonl')) { out.push(path.join(root, y, m, d, f)); if (out.length >= limit) return out }
+  }
+  return out;
+}
+const CODEX = new Map();
+async function codexFile(sid) {
+  if (CODEX.has(sid)) return CODEX.get(sid);
+  const f = (await codexFiles(400)).find(x => x.includes(sid)) || null; if (f) CODEX.set(sid, f); return f;
+}
+ipcMain.handle('history', async () => {
+  try {
+    const out = [], croot = path.join(HOME, '.claude', 'projects'), files = [];
+    for (const d of await fsp.readdir(croot).catch(() => [])) for (const f of await fsp.readdir(path.join(croot, d)).catch(() => [])) if (f.endsWith('.jsonl')) files.push(path.join(croot, d, f));
+    const cs = (await Promise.all(files.map(async f => ({ f, s: await fsp.stat(f).catch(() => null) })))).filter(x => x.s && x.s.size > 0).sort((a, b) => b.s.mtimeMs - a.s.mtimeMs).slice(0, 40);
+    for (const { f, s } of cs) { const i = await claudeInfo(f, s.size).catch(() => null); if (i) out.push({ agent: 'claude', id: path.basename(f, '.jsonl'), mtime: s.mtimeMs, ...i }) }
+    for (const f of await codexFiles(30)) { const [i, s] = await Promise.all([codexInfo(f).catch(() => null), fsp.stat(f).catch(() => null)]); if (i && s) { CODEX.set(i.id, f); out.push({ agent: 'codex', mtime: s.mtimeMs, branch: null, ...i }) } }
+    return { sessions: out.sort((a, b) => b.mtime - a.mtime).slice(0, 60) };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('tmux:sessions', async () => {
+  const r = await run('tmux', ['list-sessions', '-F', '#{session_name}\t#{session_path}\t#{session_activity}\t#{pane_current_command}\t#{session_attached}']);
+  if (r.code) return { sessions: [] };
+  return { sessions: r.out.split('\n').filter(Boolean).map(l => { const [name, p, act, cmd, att] = l.split('\t'); return { name, path: p, activity: +act * 1000, cmd, attached: +att > 0 } }) };
+});
+
+/* adding skills: write one, or copy them in from a GitHub repository or a folder */
+const SKN = /^[A-Za-z0-9][\w.-]{0,63}$/;
+async function linkInto(name, tools) {
+  for (const t of tools || []) { const dir = TOOLS[t]; if (!dir) continue; await fsp.mkdir(dir, { recursive: true }); if (!(await linkState(dir, name))) await fsp.symlink(path.join(HUB, 'skills', name), path.join(dir, name)) }
+}
+function parseSkill(text, fallback) {
+  const fm = /^---\n([\s\S]*?)\n---/.exec(text || ''), get = k => { const m = fm && new RegExp(`^${k}:\\s*(.*)$`, 'm').exec(fm[1]); return m ? m[1].trim().replace(/^["']|["']$/g, '') : '' };
+  let desc = get('description'); if (/^[>|]-?$/.test(desc)) { const after = fm[1].split(/^description:.*$/m)[1] || ''; desc = after.split('\n').filter(l => /^\s+\S/.test(l)).map(l => l.trim()).join(' ') }
+  return { name: get('name') || fallback, desc: desc.slice(0, 200) };
+}
+async function findSkills(base, rel = '', depth = 0, out = []) {
+  if (depth > 4 || out.length >= 200) return out;
+  const p = path.join(base, rel); let ents; try { ents = await fsp.readdir(p, { withFileTypes: true }) } catch { return out }
+  if (ents.some(e => e.isFile() && e.name === 'SKILL.md')) { out.push({ rel, ...parseSkill(await fsp.readFile(path.join(p, 'SKILL.md'), 'utf8').catch(() => ''), path.basename(p)) }); return out }
+  for (const e of ents) if (e.isDirectory() && !['.git', 'node_modules', '.github'].includes(e.name)) await findSkills(base, rel ? rel + '/' + e.name : e.name, depth + 1, out);
+  return out;
+}
+const SCANS = new Map();
+ipcMain.handle('skills:create', async (_e, o) => {
+  const { name, desc, body, tools } = o || {};
+  if (!SKN.test(name || '')) return { error: 'Use letters, digits and dashes for the name, like release-notes.' };
+  if (!desc || !desc.trim()) return { error: 'Add a line on when to use it, so agents know.' };
+  const dir = path.join(HUB, 'skills', name);
+  if (await exists(dir)) return { error: `You already have a skill named ${name}.` };
+  try {
+    await fsp.mkdir(dir, { recursive: true });
+    const d = desc.trim().replace(/\s*\n\s*/g, ' ');
+    await fsp.writeFile(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${/^[\w ,.()'/-]+$/.test(d) ? d : JSON.stringify(d)}\n---\n\n${String(body || '').trim()}\n`);
+    await linkInto(name, tools); return { ok: true };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('skills:scan', async (_e, src) => {
+  let tmp = null;
+  try {
+    let base;
+    if (src && src.url) {
+      const m = /^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/(.*?))?)?\/?$/.exec(src.url.trim());
+      if (!m) return { error: 'Paste a GitHub link like github.com/owner/repo, or one that points at a folder in it.' };
+      tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'si-skills-'));
+      const r = await run('git', ['clone', '--depth', '1', ...(m[3] ? ['--branch', m[3]] : []), `https://github.com/${m[1]}/${m[2]}.git`, tmp], { timeout: 120000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      if (r.code) {
+        await fsp.rm(tmp, { recursive: true, force: true });
+        const why = /Remote branch .* not found/i.test(r.err) ? `It has no branch named ${m[3]}.`
+          : /could not read Username|not found|Authentication failed|403/i.test(r.err) ? `It doesn't exist, or it's private and git isn't signed in to GitHub.`
+          : r.code === 'ETIMEDOUT' || r.err === '' ? 'GitHub took too long to answer, or there is no connection.' : (r.err.trim().split('\n').pop() || '').replace(/^fatal: /, '');
+        return { error: `Couldn't clone ${m[1]}/${m[2]}. ${why}` };
+      }
+      base = m[4] ? path.join(tmp, m[4].replace(/\/SKILL\.md$/, '')) : tmp;
+      if (!path.resolve(base).startsWith(tmp)) throw new Error('That path leaves the repository.');
+    } else if (src && absOk(src.dir)) base = src.dir;
+    else return { error: 'Nothing to look in.' };
+    const skills = await findSkills(base);
+    const have = new Set(await fsp.readdir(path.join(HUB, 'skills')).catch(() => []));
+    const token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    SCANS.set(token, { base, tmp });
+    return { token, skills: skills.map(s => ({ ...s, have: have.has(s.name) })) };
+  } catch (e) { if (tmp) await fsp.rm(tmp, { recursive: true, force: true }); return err(e) }
+});
+async function forget(token) { const s = SCANS.get(token); SCANS.delete(token); if (s && s.tmp) await fsp.rm(s.tmp, { recursive: true, force: true }) }
+ipcMain.handle('skills:forget', (_e, token) => forget(token));
+ipcMain.handle('skills:install', async (_e, token, rels, tools) => {
+  const sc = SCANS.get(token); if (!sc) return { error: 'That list expired. Find the skills again.' };
+  const done = [];
+  try {
+    await fsp.mkdir(path.join(HUB, 'skills'), { recursive: true });
+    for (const rel of rels || []) {
+      const src = path.resolve(sc.base, rel); if (!src.startsWith(path.resolve(sc.base))) continue;
+      const { name } = parseSkill(await fsp.readFile(path.join(src, 'SKILL.md'), 'utf8'), path.basename(src));
+      const dst = path.join(HUB, 'skills', name); if (!SKN.test(name) || await exists(dst)) continue;
+      await fsp.cp(src, dst, { recursive: true, filter: s => !s.includes(`${path.sep}.git${path.sep}`) && !s.endsWith(`${path.sep}.git`) });
+      await linkInto(name, tools); done.push(name);
+    }
+    return { done };
+  } catch (e) { return { ...err(e), done } } finally { await forget(token) }
+});
+ipcMain.handle('skills:remove', async (_e, name) => {
+  if (!SKN.test(name || '')) return err('Unknown skill');
+  try {
+    await shell.trashItem(path.join(HUB, 'skills', name)); // first, so a failed trash leaves the skill working as it was
+    for (const dir of Object.values(TOOLS)) if (await linkState(dir, name)) await fsp.unlink(path.join(dir, name));
+    return { ok: true };
+  } catch (e) { return err(e) }
+});
+ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); return r.canceled || !r.filePaths.length ? {} : { dir: r.filePaths[0] } });
+
+/* Hyprland's control socket, for reading the cursor and moving SI's desktop window without spawning hyprctl each frame */
+const HYPR = process.env.HYPRLAND_INSTANCE_SIGNATURE ? path.join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`, 'hypr', process.env.HYPRLAND_INSTANCE_SIGNATURE, '.socket.sock') : null;
+function hypr(cmd) {
+  return new Promise(res => {
+    if (!HYPR) return res(null);
+    const c = net.createConnection(HYPR); let out = '', done = false; const end = v => { if (!done) { done = true; res(v); c.destroy() } };
+    c.setEncoding('utf8'); c.on('connect', () => c.write(cmd)); c.on('data', d => { out += d }); c.on('end', () => end(out)); c.on('error', () => end(null));
+    setTimeout(() => end(out || null), 400);
+  });
+}
+const hj = async cmd => { try { return JSON.parse(await hypr('j/' + cmd)) } catch { return null } };
+async function cursorPos() { if (HYPR) { const p = await hj('cursorpos'); return p && { x: p.x, y: p.y } } return screen.getCursorScreenPoint() }
+async function hyprWindow(title) { const cl = await hj('clients'); return cl && cl.find(c => c.pid === process.pid && c.title === title) }
+
+/* SI, the main agent: Claude Code in ~/.agents/si/main, told what it is and how to drive SI */
+const CTL = process.env.SI_CTL_SOCK || path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 'si-ctl.sock');
+const ctlCmd = () => __dirname === '/usr/lib/si' ? 'si' : `python3 -I ${path.join(__dirname, 'sictl.py')}`;
+const MAIN_MD = c => `# You are SI
+
+You are SI, the main agent of this computer's agent workspace (the SI app). The user talks to you from SI's Home screen.
+You can see every agent session SI runs, Claude Code, Codex and plain shells, and you can start, steer and check on them.
+You are the watchkeeper: you know which agents are working, which are stuck or waiting on the user, what skills exist,
+and you report it plainly. You also help with anything else the user asks, like any other assistant.
+
+## Your controls
+
+Run these with Bash. They talk to the running SI app.
+
+- \`${c} status\`: every session, with its id, agent, project, folder, state (Needs approval, Waiting for your reply, Working, Ready to review, Done) and what it's waiting on.
+- \`${c} peek <id> [lines]\`: the last lines of a session's terminal (default 40).
+- \`${c} transcript <id> [count]\`: the last chat messages of a Claude Code or Codex session (default 10).
+- \`${c} send <id> <text>\`: type text into a session and press Enter. Use it to answer an agent or give it an instruction.
+- \`${c} start [--agent claude|codex|shell] [--project <name or path>] [--worktree] <task>\`: start a new session.
+- \`${c} open <id>\`: show a session in SI.
+- \`${c} notify <text>\`: show a short notice in SI.
+
+An id can also be a session's title.
+
+## What you can read
+
+- Sessions SI started: \`~/.agents/si/sessions.json\`. Each runs in tmux as \`si-<id>\`.
+- Claude Code transcripts: \`~/.claude/projects/\`. Codex: \`~/.codex/sessions/\`.
+- Skills: \`~/.agents/skills/\`, each with a SKILL.md, linked into \`~/.claude/skills\` and \`~/.codex/skills\`.
+- Shared agent instructions: \`~/.agents/AGENTS.md\`.
+- Projects are folders in the home folder.
+
+## How to answer
+
+- Check with \`${c} status\` before you answer anything about the sessions. Don't guess.
+- Be brief. Lead with what needs the user, then what's running, then what's done.
+- Name sessions by title and project, not by id.
+- Only send text to another session, or start one, when the user asked for it. Say what you sent.
+- Don't change files in other projects unless the user asks.
+`;
+ipcMain.handle('main:prep', async (_e, sid) => {
+  try {
+    const dir = path.join(STATE, 'main'), cl = path.join(dir, '.claude');
+    await fsp.mkdir(cl, { recursive: true });
+    await fsp.writeFile(path.join(dir, 'CLAUDE.md'), MAIN_MD(ctlCmd()));
+    const set = path.join(cl, 'settings.json'), allow = [`Bash(${ctlCmd()}:*)`, 'Bash(tmux capture-pane:*)', 'Bash(tmux list-sessions:*)', 'Bash(ls:*)', 'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git diff:*)', 'Read', 'Glob', 'Grep'];
+    let s = {}; try { s = JSON.parse(await fsp.readFile(set, 'utf8')) } catch {}
+    s.permissions = s.permissions || {}; s.permissions.allow = [...new Set([...(s.permissions.allow || []), ...allow])];
+    await fsp.writeFile(set, JSON.stringify(s, null, 2) + '\n');
+    const has = !!(sid && /^[\w-]+$/.test(sid) && await exists(path.join(HOME, '.claude', 'projects', dir.replace(/[^a-zA-Z0-9]/g, '-'), sid + '.jsonl')));
+    return { cwd: dir, has };
+  } catch (e) { return err(e) }
+});
+
+/* sictl: a unix socket the main agent (or you) can use to ask the running app things */
+let ctlN = 0; const ctlWait = new Map();
+ipcMain.on('ctl:res', (_e, id, res) => { const f = ctlWait.get(id); if (f) { ctlWait.delete(id); f(res) } });
+function askUI(req) {
+  return new Promise(res => {
+    if (!win || win.isDestroyed()) return res({ error: "SI's window isn't open." });
+    const id = ++ctlN; ctlWait.set(id, res); win.webContents.send('ctl:req', id, req);
+    setTimeout(() => { if (ctlWait.delete(id)) res({ error: "SI didn't answer in time." }) }, 15000);
+  });
+}
+async function ctl(req) {
+  if (!req || typeof req.cmd !== 'string') return { error: 'Bad request' };
+  if (req.cmd === 'peek' || req.cmd === 'transcript') {
+    const i = await askUI({ cmd: 'info', id: req.id }); if (i.error) return i;
+    if (req.cmd === 'peek') {
+      const n = Math.min(400, Math.max(5, +req.lines || 40));
+      if (i.tmux) { const r = await run('tmux', ['capture-pane', '-p', '-J', '-t', i.tmux, '-S', String(-n)]); if (!r.code) return { title: i.title, text: r.out.replace(/\s+$/, '').split('\n').slice(-n).join('\n') } }
+      return { title: i.title, text: (i.lines || []).join('\n') };
+    }
+    if (i.ag !== 'claude' && i.ag !== 'codex') return { error: `${i.title} is a shell; use peek.` };
+    const r = await transcriptOf(i.ag, i.cwd, (i.created || 0) - 5000, i.sid); if (r.error) return r;
+    const n = Math.min(100, Math.max(1, +req.count || 10));
+    return { title: i.title, messages: (r.msgs || []).slice(-n).map(m => m.r === 'u' ? { who: 'user', text: m.x } : m.r === 'a' ? { who: 'agent', text: m.x } : { who: 'tool', text: `${m.k} ${m.x}` }) };
+  }
+  if (req.cmd === 'open' && win) { win.show(); win.focus() }
+  return askUI(req);
+}
+function ctlServer() {
+  try { fs.unlinkSync(CTL) } catch {}
+  const srv = net.createServer(c => {
+    let buf = ''; c.setEncoding('utf8'); c.on('error', () => {});
+    c.on('data', d => {
+      buf += d; const i = buf.indexOf('\n'); if (i < 0) return;
+      let req; try { req = JSON.parse(buf.slice(0, i)) } catch { c.end(JSON.stringify({ error: 'Bad request' }) + '\n'); return }
+      ctl(req).then(r => c.end(JSON.stringify(r) + '\n'), e => c.end(JSON.stringify(err(e)) + '\n'));
+    });
+  });
+  srv.on('error', () => {}); srv.listen(CTL, () => { try { fs.chmodSync(CTL, 0o600) } catch {} });
+  app.on('will-quit', () => { try { srv.close(); fs.unlinkSync(CTL) } catch {} });
+}
+if (!process.env.SI_SHOT || process.env.SI_CTL_SOCK) app.whenReady().then(ctlServer);
+
+/* SI on the desktop: a small window that stays where you put it (drag it anywhere); only its eyes follow the cursor.
+   Click it and it flies to the middle of the screen, where a launcher-style popup opens with SI's chat box, and a way
+   to bring the whole app onto the workspace you're on. On Hyprland window rules float the two windows and SI moves
+   them through the control socket; on X11 Electron places them itself. */
+const BS = 168, CW = 720;   // SI's window; the popup card's width
+let buddy = null, spot = null, shade = null, watch = null, spotOn = false, flying = false, drag = null, look = 'system', CARD = {}, sizeWait = null;
+const P = { x: 0, y: 0 }, addr = {};
+const HOMEF = path.join(STATE, 'buddy.json');
+// (re)made each time SI goes out, switching off any earlier version of the rule
+// fields: Lua rule fields over the defaults of a bare overlay. Hyprland merges a rule into an earlier one of the same
+// name, so every field SI cares about is always spelled out.
+const rule = (name, title, fields) => {
+  const f = { float: true, pin: false, no_focus: false, no_initial_focus: false, stay_focused: false, no_blur: true, no_shadow: true, no_anim: true, no_dim: true, border_size: 0, rounding: 0, ...fields };
+  const lua = Object.entries(f).map(([k, v]) => `${k} = ${typeof v === 'string' ? JSON.stringify(v) : v}`).join(', ');
+  return hypr(`eval if ${name} then ${name}:set_enabled(false) end ${name} = hl.window_rule({ name = "${name.replace(/_/g, '-')}", match = { title = "^(${title})$" }, ${lua} })`);
+};
+async function monitors() {
+  if (HYPR) return ((await hj('monitors')) || []).map(m => ({ x: m.x, y: m.y, w: m.width, h: m.height, focused: m.focused }));
+  return screen.getAllDisplays().map(d => ({ x: d.workArea.x, y: d.workArea.y, w: d.workArea.width, h: d.workArea.height, focused: false }));
+}
+async function activeMonitor() { const ms = await monitors(), c = await cursorPos() || { x: 0, y: 0 }; return ms.find(m => m.focused) || ms.find(m => c.x >= m.x && c.x < m.x + m.w && c.y >= m.y && c.y < m.y + m.h) || ms[0] || { x: 0, y: 0, w: 1920, h: 1080 } }
+async function address(title) { if (!addr[title]) { const w = await hyprWindow(title); if (w) addr[title] = w.address } return addr[title] }
+async function place(w, title, x, y) {
+  x = Math.round(x); y = Math.round(y);
+  if (!HYPR) { if (w && !w.isDestroyed()) w.setPosition(x, y); return }
+  const a = await address(title); if (a) await hypr(`eval hl.dispatch(hl.dsp.window.move({ x = ${x}, y = ${y}, window = "address:${a}" }))`);
+}
+const ease = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+async function fly(x, y, ms) {
+  flying = true; const x0 = P.x, y0 = P.y, t0 = Date.now();
+  for (;;) { const k = Math.min(1, (Date.now() - t0) / ms), e = ease(k); P.x = x0 + (x - x0) * e; P.y = y0 + (y - y0) * e; await place(buddy, 'SI buddy', P.x, P.y); if (k >= 1 || !buddy) break; await new Promise(r => setTimeout(r, 12)) }
+  flying = false;
+}
+
+ipcMain.handle('buddy', async (_e, on) => on ? openBuddy() : closeBuddy());
+/* a pasted image is saved under ~/.agents/si/pastes, and the message points the agent at it */
+const PASTES = path.join(STATE, 'pastes'), IMG = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+ipcMain.handle('paste:save', async (_e, bytes, type) => {
+  const ext = IMG[type]; if (!ext) return { error: 'Only PNG, JPEG, WebP and GIF images can be pasted.' };
+  if (!(bytes instanceof Uint8Array) || !bytes.length) return { error: "That image couldn't be read." };
+  if (bytes.length > 20 * 1024 * 1024) return { error: 'That image is over 20 MB.' };
+  const d = new Date(), p2 = n => String(n).padStart(2, '0');
+  const f = path.join(PASTES, `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}-${require('crypto').randomBytes(3).toString('hex')}.${ext}`);
+  try { await fsp.mkdir(PASTES, { recursive: true }); await fsp.writeFile(f, bytes); return { path: f } } catch (e) { return { error: `Couldn't save the image: ${e.message}` } }
+});
+ipcMain.on('look:theme', (_e, th) => { look = th; if (spot) spot.webContents.send('s:look', th) });
+// press, drag, release: a release that didn't move is a click
+ipcMain.on('b:down', async () => { const c = await cursorPos(); if (c && !flying && !spotOn) { drag = { cx: c.x, cy: c.y, px: P.x, py: P.y, moved: false }; if (watchNow) watchNow() } });
+ipcMain.on('b:up', () => { const d = drag; drag = null; if (!d) return; if (d.moved) saveHome(); else openSpot() });
+ipcMain.on('b:menu', () => {
+  if (!buddy) return;
+  Menu.buildFromTemplate([
+    { label: 'Talk to SI', click: () => openSpot() },
+    { label: 'Open SI here', click: () => bringApp() },
+    { label: 'Back into the app', click: () => { closeBuddy(); if (win) { bringApp(); win.webContents.send('buddy:back') } } },
+    { type: 'separator' },
+    { label: 'Quit SI', click: () => { quitting = true; app.quit() } },
+  ]).popup({ window: buddy });
+});
+async function saveHome() { try { await fsp.mkdir(STATE, { recursive: true }); await fsp.writeFile(HOMEF, JSON.stringify({ x: Math.round(P.x), y: Math.round(P.y) })) } catch {} }
+async function homeSpot() {
+  const ms = await monitors();
+  try { const h = JSON.parse(await fsp.readFile(HOMEF, 'utf8')); if (ms.some(m => h.x + BS / 2 >= m.x && h.x + BS / 2 < m.x + m.w && h.y + BS / 2 >= m.y && h.y + BS / 2 < m.y + m.h)) return h } catch {}
+  const m = await activeMonitor(); return { x: m.x + m.w - BS - 48, y: m.y + m.h - BS - 64 };
+}
+
+async function openBuddy() {
+  if (buddy) return { ok: true };
+  const wayland = process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY;
+  if (wayland && !HYPR) return { error: "Your desktop doesn't let apps place their own windows. SI can live on the desktop on Hyprland and on X11." };
+  if (HYPR) await rule('si_buddy_rule', 'SI buddy', { pin: true, no_initial_focus: true, size: `${BS} ${BS}` });
+  const h = await homeSpot(); P.x = h.x; P.y = h.y;
+  buddy = new BrowserWindow({
+    width: BS, height: BS, x: h.x, y: h.y, title: 'SI buddy', show: false, frame: false, transparent: true, backgroundColor: '#00000000',
+    resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, 'buddy-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  buddy.setAlwaysOnTop(true, 'screen-saver'); buddy.setVisibleOnAllWorkspaces(true);
+  buddy.loadFile(path.join(__dirname, 'ui', 'buddy.html'));
+  buddy.once('ready-to-show', async () => {
+    buddy.showInactive();
+    if (HYPR) { for (let i = 0; i < 40 && !(await address('SI buddy')); i++) await new Promise(r => setTimeout(r, 50)); await place(buddy, 'SI buddy', P.x, P.y) }
+    startWatch();
+    // test hook: open the popup and close it again by itself
+    if (process.env.SI_SHOT && process.env.SI_TEST_SPOT) setTimeout(async () => {
+      await openSpot();
+      setTimeout(() => spot && spot.webContents.send('s:thread', { n: 2, older: true, total: 4, wait: false, html: '<div class="col"><div class="mu">How is everyone doing?</div><div class="ma"><p><b>Waiting on you</b></p><ul><li><b>Quiz countdown timer</b> wants to run <code>npx prisma migrate dev</code></li><li><b>Week start setting</b> is asking which day weeks start on</li></ul><p>Nothing else needs you.</p></div></div>' }), 900);
+      setTimeout(() => closeSpot(), 3400);
+    }, 1200);
+  });
+  buddy.on('closed', () => { buddy = null; delete addr['SI buddy']; stopWatch(); for (const w of [spot, shade]) if (w) w.destroy(); spot = shade = null; spotOn = false; delete addr['SI spot'] });
+  return { ok: true };
+}
+function closeBuddy() { if (buddy) buddy.destroy(); buddy = null; stopWatch(); return { ok: true } }
+let watchGen = 0, watchNow = null;
+function stopWatch() { watchGen++; if (watch) clearTimeout(watch); watch = null; watchNow = null }
+// the eyes follow the cursor; while you drag, the window follows it too
+// how often to look: every frame while you drag SI, 30 times a second while the cursor moves, 5 once it's been still a while
+function startWatch() {
+  stopWatch(); let prev = null, still = 0; const gen = watchGen;
+  const tick = async () => {
+    watch = null; if (gen !== watchGen || !buddy) return;
+    try {
+      const c = await cursorPos(); if (!c || !buddy) return;
+      const moved = !prev || Math.abs(c.x - prev.x) + Math.abs(c.y - prev.y) > 0; prev = c; still = moved ? 0 : still + 1;
+      if (drag) {
+        if (!drag.moved && Math.hypot(c.x - drag.cx, c.y - drag.cy) > 5) drag.moved = true;
+        if (drag.moved) { P.x = drag.px + c.x - drag.cx; P.y = drag.py + c.y - drag.cy; await place(buddy, 'SI buddy', P.x, P.y) }
+      }
+      if (moved && buddy) buddy.webContents.send('b:frame', { x: c.x - P.x, y: c.y - P.y, moved: true });
+    } finally { if (gen === watchGen && buddy && !watch) watch = setTimeout(tick, drag ? 16 : still < 60 ? 33 : 200) }
+  };
+  watchNow = () => { if (watch) { clearTimeout(watch); watch = setTimeout(tick, 0) } };
+  watch = setTimeout(tick, 0);
+}
+
+/* the popup, like a launcher: SI above a glass card holding its chat box, a third of the way down the monitor you're on.
+   The card is its own window, so the compositor blurs what's behind it (Hyprland can't blur part of a window).
+   Behind it, an invisible window over the monitor catches a click anywhere else and puts SI back. */
+const winOpts = (title, preload) => ({
+  title, show: false, frame: false, transparent: true, backgroundColor: '#00000000', minimizable: false, maximizable: false, fullscreenable: false,
+  skipTaskbar: true, alwaysOnTop: true, hasShadow: false,
+  webPreferences: { preload: path.join(__dirname, preload), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+});
+function makeSpot() {
+  if (!spot) {
+    spot = new BrowserWindow({ ...winOpts('SI spot', 'spot-preload.js'), width: CW, height: 170 });
+    spot.__ready = new Promise(r => spot.webContents.once('did-finish-load', r));
+    spot.loadFile(path.join(__dirname, 'ui', 'spot.html'));
+    spot.webContents.once('did-finish-load', () => spot && spot.webContents.send('s:look', look));
+    spot.on('closed', () => { spot = null; spotOn = false; delete addr['SI spot'] });
+    // off Hyprland nothing holds the focus, so clicking into another window puts it away
+    spot.on('blur', () => { if (!HYPR && spotOn && !flying && Date.now() - (spot.__t || 0) > 600) closeSpot() });
+  }
+  if (!shade) {
+    shade = new BrowserWindow({ ...winOpts('SI shade', 'spot-preload.js'), width: 800, height: 600, resizable: false });
+    shade.__ready = new Promise(r => shade.webContents.once('did-finish-load', r));
+    shade.loadFile(path.join(__dirname, 'ui', 'shade.html'));
+    shade.on('closed', () => { shade = null; delete addr['SI shade'] });
+  }
+}
+let BORDER = null, spotIdle = null;
+async function borderSize() { if (BORDER == null) { const r = await run('hyprctl', ['getoption', 'general:border_size', '-j']); try { BORDER = Math.max(0, Math.min(8, JSON.parse(r.out).int | 0)) } catch { BORDER = 1 } } return BORDER }
+async function openSpot() {
+  if (!buddy || spotOn || flying) return; clearTimeout(spotIdle); makeSpot(); spotOn = true;
+  // made on first use and dropped a while after closing, so they cost nothing the rest of the time
+  await Promise.all([spot.__ready, shade.__ready]); if (!spot || !shade) { spotOn = false; return }
+  spot.__home = { x: P.x, y: P.y };
+  const m = await activeMonitor(), x = Math.round(m.x + (m.w - CW) / 2), y = Math.round(m.y + m.h * .3);
+  CARD = { x, y, h: 0, maxH: Math.max(240, Math.round(m.y + m.h - 48 - y)) };
+  const glass = HYPR && (LOOK ? !!LOOK.blur : true);
+  // the card measures itself first, so it appears at the right size
+  const h0 = await new Promise(r => { const tm = setTimeout(() => { sizeWait = null; r(170) }, 300); sizeWait = h => { clearTimeout(tm); r(h) }; spot.webContents.send('s:open', { maxH: CARD.maxH, glass, hypr: HYPR }) });
+  if (!spotOn || !spot) return;
+  CARD.h = h0;
+  if (HYPR) await Promise.all([
+    rule('si_shade_rule', 'SI shade', { pin: true, no_initial_focus: true, size: `${m.w} ${m.h}`, move: `${m.x} ${m.y}` }),
+    // pinned, so it draws above a maximised window; blurred, with the shadow and border width of the user's own windows
+    rule('si_spot_rule', 'SI spot', { pin: true, stay_focused: true, no_blur: false, no_shadow: false, border_size: await borderSize(), rounding: 26, size: `${CW} ${h0}`, move: `${x} ${y}` })]);
+  if (shade) { shade.setBounds({ x: m.x, y: m.y, width: m.w, height: m.h }); shade.showInactive() }
+  spot.setBounds({ x, y, width: CW, height: h0 });
+  spot.__t = Date.now(); spot.show(); spot.focus();
+  if (HYPR) { for (let i = 0; i < 40 && !(await address('SI spot')); i++) await new Promise(r => setTimeout(r, 25)); await place(spot, 'SI spot', x, y) }
+  if (win) win.webContents.send('spot:opened');
+  await fly(m.x + m.w / 2 - BS / 2, y - 140, 420);
+}
+async function closeSpot(then) {
+  if (!spot || !spotOn) return; spotOn = false; sizeWait = null;
+  spot.webContents.send('s:close');
+  if (shade) shade.hide();
+  setTimeout(() => { if (spot && !spotOn) spot.hide() }, 120);
+  clearTimeout(spotIdle); spotIdle = setTimeout(() => { if (spotOn) return; for (const w of [spot, shade]) if (w && !w.isDestroyed()) w.destroy(); spot = shade = null; delete addr['SI spot']; delete addr['SI shade'] }, 90000);
+  const h = spot.__home || await homeSpot();
+  if (then) then();
+  if (buddy) await fly(h.x, h.y, 520);
+}
+// the card grows with the conversation, downwards from where it opened
+ipcMain.on('spot:size', async (_e, h) => {
+  h = Math.max(60, Math.min(Math.round(+h || 0), CARD.maxH || 900));
+  if (sizeWait) { const f = sizeWait; sizeWait = null; return f(h) }
+  if (!spot || !spotOn || h === CARD.h) return; CARD.h = h;
+  // Hyprland resizes a floating window around its centre, so put the top back where it was
+  if (HYPR) { const a = await address('SI spot'); if (a) await hypr(`eval hl.dispatch(hl.dsp.window.resize({ x = ${CW}, y = ${h}, window = "address:${a}" })) hl.dispatch(hl.dsp.window.move({ x = ${CARD.x}, y = ${CARD.y}, window = "address:${a}" }))`) }
+  else spot.setBounds({ x: CARD.x, y: CARD.y, width: CW, height: h });
+});
+// the whole app, on the workspace you're on
+async function bringApp() {
+  if (!win) return;
+  if (spotOn) closeSpot();
+  if (!win.isVisible()) { win.show(); win.focus(); return }
+  if (HYPR) {
+    const [c, ws] = await Promise.all([hyprWindow(win.getTitle() || 'SI'), hj('activeworkspace')]);
+    if (c && ws && c.workspace && c.workspace.id !== ws.id) await hypr(`eval hl.dispatch(hl.dsp.window.move({ workspace = "${ws.id}", follow = false, window = "address:${c.address}" }))`);
+  }
+  if (win.isMinimized()) win.restore(); win.show(); win.focus();
+}
+ipcMain.on('spot:ask', (_e, q, files) => {
+  if (!win || typeof q !== 'string') return;
+  const ok = (Array.isArray(files) ? files : []).filter(f => f && typeof f.p === 'string' && f.p.startsWith(PASTES + path.sep)).slice(0, 10).map(f => ({ p: f.p }));
+  win.webContents.send('spot:ask', q.slice(0, 20000), ok);
+});
+ipcMain.on('spot:act', (_e, a, v) => { if (win && typeof a === 'string') win.webContents.send('spot:act', a, String(v ?? '')) });
+ipcMain.on('spot:pull', () => { if (win) win.webContents.send('spot:pull') });
+ipcMain.on('spot:thread', (_e, d) => { if (spot && spotOn) spot.webContents.send('s:thread', d) });
+ipcMain.on('spot:close', () => closeSpot());
+ipcMain.on('spot:full', () => bringApp());
+
+/* the in-app SI keeps looking at the cursor after it leaves the window */
+let lookOut = null;
+ipcMain.on('pointer:out', (_e, out) => {
+  if (lookOut) { clearTimeout(lookOut); lookOut = null }
+  if (!out || !win) return;
+  let at = null, n = 0;
+  let prev = null, still = 0;
+  const tick = async () => {
+    if (!lookOut) return;
+    if (!win || win.isDestroyed() || !win.isVisible()) { lookOut = setTimeout(tick, 500); return }
+    if (!at || ++n % 30 === 0) { if (HYPR) { const w = await hyprWindow(win.getTitle() || 'SI'); at = w ? w.at : null } else { const [x, y] = win.getContentBounds ? [win.getContentBounds().x, win.getContentBounds().y] : win.getPosition(); at = [x, y] } }
+    const c = await cursorPos(); const moved = c && (!prev || c.x !== prev.x || c.y !== prev.y); prev = c || prev; still = moved ? 0 : still + 1;
+    if (moved && at && win) win.webContents.send('cursor', c.x - at[0], c.y - at[1]);
+    if (lookOut) lookOut = setTimeout(tick, still < 60 ? 33 : 200);
+  };
+  lookOut = setTimeout(tick, 0);
+});

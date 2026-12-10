@@ -1,0 +1,28 @@
+# Maintainer: DevCrazyCube <152180587+DevCrazyCube@users.noreply.github.com>
+pkgname=si
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Run AI coding agents in one place, with chat and terminal views and a file manager'
+arch=('any')
+url='https://github.com/DevCrazyCube/super-intelligence'
+license=('MIT')
+depends=('electron42' 'python' 'git' 'tmux')
+optdepends=('claude-code: Claude Code sessions'
+            'openai-codex-bin: Codex sessions')
+# For the AUR, replace this with a download URL for a tagged release, then run updpkgsums.
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  install -d "$pkgdir/usr/lib/si"
+  cp -r --no-preserve=ownership app/. "$pkgdir/usr/lib/si/"
+  install -Dm755 packaging/si.sh "$pkgdir/usr/bin/si"
+  install -Dm644 packaging/si.desktop "$pkgdir/usr/share/applications/si.desktop"
+  install -Dm644 packaging/si.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/si.svg"
+  install -Dm644 app/ui/vendor/XTERM-LICENSE "$pkgdir/usr/share/licenses/$pkgname/xterm.js-LICENSE"
+  install -Dm644 app/ui/vendor/FIGTREE-LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/Figtree-LICENSE.txt"
+  install -Dm644 app/ui/vendor/JETBRAINSMONO-LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/JetBrainsMono-LICENSE.txt"
+  install -Dm644 app/ui/vendor/GSAP-LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/GSAP-LICENSE.txt"
+  install -Dm644 app/ui/vendor/THREE-LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/three.js-LICENSE.txt"
+}

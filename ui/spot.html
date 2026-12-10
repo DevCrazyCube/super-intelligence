@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="spot">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:">
+<title>SI spot</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="spotb">
+<main class="card" id="card" aria-label="Ask SI">
+  <form class="mbox glow" id="mf" aria-label="Ask SI"><label class="sr" for="mq">Ask SI</label><div class="att" id="matt"></div><textarea id="mq" rows="1" placeholder="Ask SI how your agents are doing, or tell it what to do" spellcheck="true"></textarea><div class="abar"><div class="chips" id="mchips"></div><button type="submit" class="send" id="msend" aria-label="Ask SI"></button></div></form>
+  <div class="mth" id="mth" hidden></div>
+  <div class="cfoot"><button type="button" class="lk" data-a="full" id="sfull"></button><button type="button" class="lk" data-a="all" id="sall" hidden></button><button type="button" class="lk" data-a="mnew" id="snew" hidden></button></div>
+</main>
+<script src="icons.js"></script>
+<script src="spot.js"></script>
+<script type="module" src="paint.js"></script>
+</body>
+</html>

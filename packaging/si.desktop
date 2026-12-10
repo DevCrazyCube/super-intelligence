@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SI
+GenericName=Agent workspace
+Comment=Run AI coding agents, watch their sessions and browse your projects
+Exec=si %U
+Icon=si
+Terminal=false
+Categories=Development;
+Keywords=agents;claude;codex;terminal;files;ai;
+StartupWMClass=si

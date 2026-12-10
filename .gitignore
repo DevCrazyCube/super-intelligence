@@ -1,0 +1,14 @@
+# made by scripts/build.py and scripts/dist.sh
+/app/ui/
+/build/
+/prototype/
+*.pkg.tar.zst
+
+# the browser preview's sample sessions and the scripts that snapshot a real home folder for it
+/ui/data.js
+/scripts/snapshot.py
+/scripts/scanlib.py
+/design/
+
+__pycache__/
+node_modules/

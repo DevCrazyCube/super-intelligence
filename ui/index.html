@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SI</title>
+<meta name="claude:search" content="SI, short for super intelligence: a local workspace for AI coding agents, with SI itself as a mascot, a glossy rainbow ball with a ring of particles orbiting it like Saturn, that lives on top of every page and follows the cursor with its eyes. The SI tab is a conversation with SI, the main agent that watches every session and can start, steer and check on them, in a box filled with marbled paint your cursor pushes through; type / for suggested commands, or paste a screenshot. Resume past Claude Code and Codex conversations by ID or attach to tmux; browse Files, a Dolphin-style file manager that also picks attachments; manage skills and the ~/.agents hub. Rotating chroma glow edges, a sidebar whose active page shimmers in rainbow, glass on Hyprland.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@300..900&family=JetBrains+Mono:wght@100..800&display=swap">
+<link rel="stylesheet" href="style.css">
+<!--APP--><link rel="stylesheet" href="vendor/xterm.css"><!--/APP-->
+</head>
+<body>
+<div id="app">
+<aside id="side" aria-label="Pages and sessions">
+<nav id="nav" aria-label="Pages"></nav>
+<div class="slab">Sessions</div>
+<div id="slist"></div>
+<div class="sfoot" id="sfoot"></div>
+</aside>
+<div id="mainw">
+<header id="top"><button class="ib" data-a="nav" aria-label="Open menu" data-ic="menu"></button><b id="ttl">SI</b></header>
+<main id="main"></main>
+</div>
+</div>
+<div id="scrim" data-a="nav"></div>
+<div id="modal"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<!--SNAP-->
+<!--APP--><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><!--/APP-->
+<script src="vendor/gsap.min.js"></script>
+<script src="motion.js"></script>
+<script src="icons.js"></script>
+<script src="base.js"></script>
+<!--DEMO--><script src="data.js"></script><!--/DEMO-->
+<script src="fm.js"></script>
+<script src="app.js"></script>
+<script type="module" src="mascot.js"></script>
+<script type="module" src="paint.js"></script>
+</body>
+</html>
