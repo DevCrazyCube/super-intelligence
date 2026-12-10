@@ -64,5 +64,36 @@ The others are fine:
     newSess(null, undefined, '', '', 'resume'); await until(() => $('#rlist .rr'), 20000); await shot(`resume-${theme}`, 900); closeModal(); await w(600);
     openSettings(); await shot(`settings-${theme}`, 1100); closeModal(); await w(600);
   }
+
+  /* Connectors and sessions on a schedule, after the rest so the pictures above don't change. Each step runs SI's own
+     code against the stand-in CLIs that take.sh puts on PATH (clis.py): nothing reaches a real agent or systemd. */
+  const C = k => (AU.cn?.items || []).find(x => x.key === k)?.agents || {};
+  const signIn = async (k, ag) => { await AU.x.conn.signIn(k, ag); for (const t0 = Date.now(); Date.now() - t0 < 15000; await w(300)) { await cnLoad(); if (C(k)[ag] === 'on') break } };
+  await AU.x.conn.add('github', ['claude', 'codex', 'gemini']); await AU.x.conn.add('sentry', ['claude', 'codex']);
+  await signIn('github', 'claude'); await signIn('github', 'codex'); await signIn('sentry', 'claude'); await cnLoad();
+  const dep = await AU.x.auto.save({ title: 'Update packages', agent: 'claude', cwd: APP.home + '/orbit', prompt: 'Update the packages and run the tests. Start a session for anything that broke.', schedule: { at: '07:00', days: [1, 2, 3, 4, 5] }, until: '09:30', on: true });
+  // the morning briefing, run once for real: si run starts it through SI, the stand-in writes it, SI shows it
+  await mainNew(); await AU.x.auto.on('morning-briefing', true); await autoLoad();
+  await AU.x.auto.run('morning-briefing');
+  const brief = () => AU.items.find(a => a.name === 'morning-briefing')?.runs?.find(x => x.st === 'done');
+  for (const t0 = Date.now(); !brief() && Date.now() - t0 < 90000;) { await w(500); await autoLoad() }
+  // set at its usual time, 08:30, rather than when the pictures were made
+  const RL = APP.home + '/.agents/si/automations/morning-briefing.runs.jsonl', at = new Date(); at.setHours(8, 30, 4, 0);
+  const ev = ((await APP.readText(RL, 1 << 20)).text || '').split('\n').filter(Boolean).map(l => JSON.parse(l));
+  await APP.writeText(RL, ev.map(e => JSON.stringify({ ...e, ...(e.t0 ? { t0: +at } : {}), t: +at + (e.st === 'done' ? 68000 : 0) })).join('\n') + '\n');
+  await autoLoad(); AU.text = {}; await autoLoad();
+  const key = Object.keys(AU.text)[0];
+
+  for (const theme of ['dark', 'light']) {
+    PREF.theme = theme; applyLook(); await w(500);
+    go('connectors'); await w(400); $('#main').scrollTop = 0; await shot(`connectors-${theme}`, 1300);
+    go('home'); await w(600);
+    newSess('orbit', 'claude'); await until(() => $('#nsf')); await w(600);
+    type($('#nsq'), 'Update the packages and run the tests. Start a session for anything that broke.');
+    $('[data-au=when][data-v=sch]').click(); await w(300); $('#aut').value = '07:00';
+    await shot(`schedule-${theme}`, 700); closeModal(); await w(600);
+    go('auto-' + (dep.name || dep.saved)); await w(400); $('#main').scrollTop = 0; await shot(`scheduled-${theme}`, 1300);
+    if (key) briefOpen(key); await until(() => $('#mcol .brief')); await shot(`briefing-${theme}`, 1500);
+  }
   return 'done';
 })()

@@ -6,32 +6,41 @@
 
 **One window for all your coding agents, and one agent that keeps an eye on the rest.**
 
-[![Linux](https://img.shields.io/badge/linux-Arch%20%C2%B7%20Hyprland-6a4fd3?style=for-the-badge)](#install)
-[![Runs Claude Code, Codex and Gemini CLI](https://img.shields.io/badge/runs-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini-ab97ff?style=for-the-badge)](#what-it-does)
-[![MIT license](https://img.shields.io/badge/license-MIT-e86bb0?style=for-the-badge)](LICENSE)
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/si-dark.webp">
-  <img src="docs/si-light.webp" alt="The SI tab. The sidebar lists New session, SI, Files and Agents, then five sessions, with the collision fix marked as waiting on you. On the page, SI, a glossy violet ball with a ring of particles, floats above its answer to What needs me?: it ran si status, si peek and si transcript, then says the collision fix in pixel-garden wants to run cargo test and can be answered from its chat, the dark mode in orbit is done with 4 files changed, the Codex export is running its tests, and the date-helper tests finished this morning" width="100%">
-</picture>
+[![Linux](https://img.shields.io/badge/linux-Arch%20%C2%B7%20Hyprland-8b7cf6?style=for-the-badge)](#install)
+[![Runs Claude Code, Codex and Gemini CLI](https://img.shields.io/badge/runs-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini-60a5fa?style=for-the-badge)](#what-it-does)
+[![MIT license](https://img.shields.io/badge/license-MIT-7dd3fc?style=for-the-badge)](LICENSE)
 
 </div>
+
+https://github.com/user-attachments/assets/2112224c-6718-4732-8f16-a6d9844a0f14
+
+<p align="center"><sub>The 1:24 tour, on a demo workspace with stand-in agents. Narration by an AI voice. <a href="https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.2.0/SI-film.mp4">Full quality</a></sub></p>
+
+<img src="docs/edge.svg" alt="" width="100%">
 
 ## What it does
 
 Running a few coding agents at once means a row of terminals, and sooner or later one of them has been sitting on
-"Do you want to proceed?" for twenty minutes while you watched another. SI keeps them in one place:
+"Do you want to proceed?" for twenty minutes while you watched another. SI keeps them in one window and shows you
+which one needs you.
 
-| | |
-| --- | --- |
-| **Every session in one window** | Claude Code, Codex, Gemini CLI or a plain shell, each in any project. Read Claude Code and Codex sessions as a chat, use any session's real terminal, and see what it changed |
-| **It notices when an agent waits** | A session that stops on a question is marked in the sidebar, and the question shows in its chat with its options as buttons |
-| **SI, the agent over the agents** | The SI tab is a conversation with Claude Code running as SI. It can see every session, read their terminals and transcripts, start new ones and type into them. Ask it *What needs me?* |
-| **It remembers** | SI keeps short notes on how you work and on each project, checks them before it answers, and shows every one for you to change |
-| **Nothing to lose** | Every session runs in tmux, so it keeps going when SI closes. Past Claude Code and Codex conversations can be resumed from a list |
-| **Your projects around it** | A file manager that knows which folders are projects, and a page for the skills and instructions your agents share |
+- **[Every session in one place](#sessions).** Claude Code, Codex, Gemini CLI or a shell, in any project: read as a
+  chat, used as the real terminal, with what each one changed.
+- **[Questions answered from the chat](#answering-from-the-chat).** When an agent stops to ask, its options become
+  buttons.
+- **[SI, the agent over the agents](#the-si-tab).** Claude Code running as SI sees every session, reads their
+  terminals and transcripts, and starts and steers them. Ask it *What needs me?*
+- **[Connectors, schedules and a morning briefing](#connectors-schedules-and-the-morning-briefing).** One list of
+  services for every agent, sessions that start by themselves, and a note each morning on what needs you.
+- **[Memory](#memory).** SI keeps short notes on how you work and on each project, and shows you every one.
+- **[On your phone](#si-on-your-phone).** The same SI on Android, over your own network.
 
 SI runs on your machine and keeps everything there. It is a Linux app, made and used on Arch with Hyprland.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/si-dark.webp">
+  <img src="docs/si-light.webp" alt="The SI tab. The sidebar lists New session, SI, Files and Agents, then Scheduled with the morning briefing, then five sessions, with the collision fix marked as waiting on you. On the page, SI, a glossy violet ball with a ring of particles, floats above its answer to What needs me?: it ran si status, si peek and si transcript, then says the collision fix in pixel-garden wants to run cargo test and can be answered from its chat, the dark mode in orbit is done with 4 files changed, the Codex export is running its tests, and the date-helper tests finished this morning" width="100%">
+</picture>
 
 ## The SI tab
 
@@ -47,15 +56,13 @@ SI runs on your machine and keeps everything there. It is a Linux app, made and 
 </table>
 
 SI is the main agent: Claude Code, running in `~/.agents/si/main`, able to read your projects, with one command of
-its own, `si`, to see and steer the other sessions. It answers in the SI tab, and the conversation
-carries on across restarts until you start a new one. Paste a screenshot into its box with Ctrl+V and it can see it.
-Type `#` in its box to point at a session: pick one from the list and SI gets its title, project and id.
+its own, `si`, to see and steer the other sessions. Its conversation carries on across restarts until you start a
+new one. Paste a screenshot into its box with Ctrl+V and it can see it; type `#` to point it at a session.
 
 <img src="docs/paint-dark.webp" alt="A pointer drawn through SI's box in a figure of eight: the pink and violet paint swirls after it, a quick swipe pushes it back the other way, and it slowly settles into marble again while SI floats above" width="100%">
 
-SI's box is filled with a marbled paint in SI's colours. It flows slowly by itself, and your cursor pushes it around
-like thick wet paint.
-A session's reply box has the same paint.
+SI's box is filled with a marbled paint in SI's colours. It flows slowly by itself, your cursor pushes it around like
+thick wet paint, and every session's reply box has it too.
 
 ## Sessions
 
@@ -80,20 +87,17 @@ A session's reply box has the same paint.
 
 Each session has a Chat, a Terminal and a Changes tab (Gemini CLI and shells: Terminal and Changes). The chat is
 read from the agent's own transcript, so it is what the agent actually did: messages in full, and tool calls folded
-into one line (*Read 2 files, searched once*) that opens to show them. Replies go to the agent's terminal. The paperclip attaches files and folders from the file
-manager, and `/` suggests the agent's own commands (`/compact`, `/model` and the rest). A reply sent while the agent
-is still working shows in the chat straight away, marked *Queued*, until the agent takes it in.
+into one line (*Read 2 files, searched once*) that opens to show them. Replies go to the agent's terminal; one sent
+while the agent is still working shows as *Queued* until the agent takes it in. The paperclip attaches files and
+folders, and `/` suggests the agent's own commands (`/compact`, `/model` and the rest).
 
-In the Terminal tab the wheel scrolls back through the session's history. Ctrl+Shift+C and Ctrl+Shift+V copy and
-paste, and Ctrl+C copies when text is selected. Ctrl+V still goes to the agent, so Claude Code can paste a screenshot.
+In the Terminal tab the wheel scrolls back through the session's history, Ctrl+Shift+C and Ctrl+Shift+V copy and
+paste, and Ctrl+C copies a selection. Ctrl+V goes to the agent, so Claude Code can paste a screenshot.
 
-Right-click a session in the sidebar, or use its ⋯ button, to rename it (F2) or delete it (Del): deleting ends its
-tmux session and takes it off the list, while the agent's conversation stays on disk for Resume.
-
-Drag one session onto another in the sidebar to put them side by side: up to four sessions tile in one page, each
-with its own chat, terminal and changes. Each pane is edged with SI's rainbow, brightest on the one you're in, and
-every reply box in it has its own paint. The group is one entry in the sidebar. Drag a session out by its title, or
-choose Ungroup from the group's ⋯ menu, to split it again.
+Right-click a session in the sidebar, or use its ⋯ button, to rename it (F2) or delete it (Del). Deleting ends its
+tmux session; the agent's conversation stays on disk for Resume. Drag one session onto another to put them side by
+side: up to four tile in one page, each edged with SI's rainbow, brightest on the one you're in. Drag one out by its
+title, or choose Ungroup, to split them again.
 
 ### Answering from the chat
 
@@ -117,7 +121,7 @@ the question changed in the meantime, it tells you instead.
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/new-dark.webp"><img src="docs/new-light.webp" alt="The New session dialog: New and Resume tabs, the agent as one row of Claude, Codex, Gemini and Shell with their logos, the project orbit, Work in a new worktree on the branch agent/add-a-weekly-summary, a first message asking for a weekly summary screen, a hint that Ctrl Enter starts it, and Cancel and Start session" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/new-dark.webp"><img src="docs/new-light.webp" alt="The New session dialog: New and Resume tabs, the agent as one row of Claude, Codex, Gemini and Shell with their logos, the project orbit, Work in a new worktree on the branch agent/add-a-weekly-summary, a first message asking for a weekly summary screen, When with Now chosen over On a schedule, a hint that Ctrl Enter starts it, and Cancel and Start session" width="100%"></picture></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/resume-dark.webp"><img src="docs/resume-light.webp" alt="Resume a session: a filter that also takes a pasted session ID, then the Claude Code and Codex conversations on this machine, each with its folder, how long ago it was and the start of its id, and Cancel and Resume" width="100%"></picture></td>
   </tr>
   <tr>
@@ -152,11 +156,11 @@ it, and a session can be started there in one click.
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.webp"><img src="docs/agents-light.webp" alt="Agents: the tools Claude Code, Codex and Gemini CLI, each with how many of your skills it can see and Link missing skills, then Skills with 6 skills, Memory with 2 notes about you and 2 projects, and the shared AGENTS.md" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.webp"><img src="docs/agents-light.webp" alt="Agents: the tools Claude Code, Codex and Gemini CLI, each with how many of your skills it can see and Link missing skills, then Connectors with none yet and Add connector, Skills with 6 skills, Memory with 2 notes about you and 2 projects, and the shared AGENTS.md" width="100%"></picture></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/skills-dark.webp"><img src="docs/skills-light.webp" alt="Skills: how many tokens of skill descriptions Claude Code and Codex load into every session, a filter, and each skill with its description, its token cost and a switch for each tool" width="100%"></picture></td>
   </tr>
   <tr>
-    <td align="center"><b>Agents</b><br>One set of instructions and skills for all</td>
+    <td align="center"><b>Agents</b><br>One set of instructions, skills and connectors for all</td>
     <td align="center"><b>Skills</b><br>What each costs, on or off per tool</td>
   </tr>
 </table>
@@ -165,27 +169,45 @@ SI keeps one hub in `~/.agents`: an `AGENTS.md` every agent reads, and a `skills
 and Codex's own. Skills shows what each skill costs in every session, lets you switch skills off per tool, and adds
 new ones: write one, pull one from a GitHub link, or pick a folder.
 
-## Connectors and sessions on a schedule
+## Connectors, schedules and the morning briefing
 
-**Connectors**, under Agents, give your agents other services: GitHub, Sentry, Linear, Slack and Supabase, each by
-its own official server, or a server of your own by its address or the command that starts it. Add one and SI adds it
-to Claude Code, Codex and Gemini CLI at once, each through its own command (`claude mcp add`, `codex mcp add`,
-`gemini mcp add`), so it is in each agent's own settings and works outside SI too. Each agent signs in once: Sign in
-runs the agent's own login, which opens the service's page in your browser. Gemini CLI has none, so SI starts it in a
-session and types `/mcp auth` for you. Gmail, Google Calendar and Drive come through your Claude account, for Claude
-Code only.
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/connectors-dark.webp"><img src="docs/connectors-light.webp" alt="Connectors under Agents. Added: GitHub, switched on for Claude and Codex with a Sign in button for Gemini, and Sentry, on for Claude, with Sign in for Codex and off for Gemini, each with its logo. Through your Claude account, for Claude Code only: Gmail, Google Calendar and Google Drive, with Manage on claude.ai. Below, Add more starts with Linear" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/schedule-dark.webp"><img src="docs/schedule-light.webp" alt="The New session dialog for Claude in orbit, with the first message Update the packages and run the tests. Start a session for anything that broke. When is set to On a schedule: once a day at 07:00, Monday to Friday, with the note that if the laptop is asleep then, it runs when it wakes. The button says Schedule it" width="100%"></picture></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Connectors</b><br>One list of services for every agent</td>
+    <td align="center"><b>On a schedule</b><br>Any session, at the time you pick</td>
+  </tr>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/scheduled-dark.webp"><img src="docs/scheduled-light.webp" alt="Update packages, a scheduled session, open from the sidebar, where it is listed under Scheduled after the morning briefing at 08:30, above the sessions. The page: weekdays at 07:00 Claude Code starts a session with what's below, Run now and a switch with the next run tomorrow at 07:00; When, with Change; who runs it, Claude Code in ~/orbit; the prompt, editable; Runs, none yet; and Delete" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/briefing-dark.webp"><img src="docs/briefing-light.webp" alt="SI's chat with the morning briefing as SI's message at 08:31: one thing needs you first, the collision fix in pixel-garden waiting in the terminal, with Open; a new TypeError in pixel-garden, 41 events from 12 users, and CI failing on main in orbit, each with Fix it; today's design review at 10:00 and the dentist at 14:30; and that Gmail isn't connected, so it couldn't read the mail. Below it, Open the run" width="100%"></picture></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Scheduled</b><br>Listed above your sessions</td>
+    <td align="center"><b>The morning briefing</b><br>What needs you first, in SI's chat</td>
+  </tr>
+</table>
 
-**A session on a schedule** is made where every session is: New session, then **When: On a schedule**. It runs once a
-day on the days you pick, or every few hours, and each run is a normal session you can open and answer. Scheduled ones
-are listed above your sessions; each has a page to change it, pause it, run it now or delete it, with its runs. They
-run from your system's timers, so SI needn't be open: if the laptop was asleep or off at the time, the run happens
-when it wakes, until a time you set, and otherwise the day is skipped and the page says so.
+**Connectors**, under Agents, give your agents other services: GitHub, Sentry, Linear, Slack and Supabase by their
+official servers, or any server by its address or the command that starts it. SI adds each one to Claude Code, Codex
+and Gemini CLI through the agent's own command (`claude mcp add`, `codex mcp add`, `gemini mcp add`), so it is in the
+agent's own settings and works outside SI too. Each agent signs in once with its own login; Gemini CLI has none, so
+SI types `/mcp auth` for it in a short session. Gmail, Google Calendar and Drive come through your Claude account,
+for Claude Code only.
 
-**The morning briefing** comes with SI, off until you turn it on: each weekday at 08:30 SI reads your sessions, new
-Sentry errors, failed CI and reviews waiting on you, today's calendar and the mail that needs a reply, and messages
-you in its chat, what needs you first, one line per thing, with a button to open, review or fix each. A desktop
-notification says it's ready, and clicking it opens the briefing. The briefing only reads: anything else is refused
-without a question, and it says what it couldn't check. Reply, and SI knows which briefing you mean.
+**On a schedule.** In New session, choose *When: On a schedule*: once a day on the days you pick, or every few
+hours. Each run is a normal session you can open and answer. A scheduled session has a page to change it, pause it,
+run it now or delete it, with its runs. It runs from your system's timers, so SI needn't be open; if the laptop was
+asleep at the time, the run happens when it wakes, until a time you set, and otherwise the day is skipped and the
+page says so.
+
+**The morning briefing** comes with SI, off until you turn it on. Each weekday at 08:30 SI reads your sessions, new
+Sentry errors, failed CI and reviews waiting on you, today's calendar and the mail that needs a reply, and writes to
+you in its chat: what needs you first, one line each, with a button to open, review or fix it. A desktop
+notification opens it. The briefing only reads, and says what it couldn't check. Reply, and SI knows which briefing
+you mean.
 
 ## Memory
 
@@ -203,18 +225,17 @@ without a question, and it says what it couldn't check. Reply, and SI knows whic
 SI keeps short notes as it works: how you like things done in `~/.agents/si/memory/you.md`, and the facts, decisions
 and gotchas of each project in `projects/<project>.md` beside it. A note is one line, ending in the day and the
 session SI learned it in. SI recalls them before it answers about a project, keeps what you tell it to remember, and
-never keeps secrets or what the code and git already record. It learns while it works for you; nothing runs in the
-background for it.
+never keeps secrets or what the code and git already record. Nothing runs in the background for it.
 
 The Memory page, under Agents, shows every note: change one in place, delete it, or add your own. **Share with every
-agent** adds one marked line to `~/.agents/AGENTS.md`, so Claude Code, Codex and the others read the notes for the
-project they're in. It's off until you turn it on.
+agent**, off until you turn it on, adds one marked line to `~/.agents/AGENTS.md`, so Claude Code, Codex and the others
+read the notes for the project they're in.
 
 ## Settings and SI on your desktop
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.webp"><img src="docs/settings-light.webp" alt="Settings: under Appearance, Theme (System, Light or Dark), Window (Glass or Solid) and a Glass opacity slider; under SI, Where SI lives (In the app, Desktop or Hidden), with a note that on the desktop SI stays where you put it" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.webp"><img src="docs/settings-light.webp" alt="Settings: under Appearance, Theme (System, Light or Dark), Window (Glass or Solid) and a Glass opacity slider; under SI, Where SI lives (In the app, Desktop or Hidden), with a note that on the desktop SI stays where you put it; under Phone, Pair a phone, then Pings and Stay awake, both off" width="100%"></picture></td>
     <td valign="top">
       <b>Glass.</b> On Hyprland with blur on, the window turns to frosted glass and follows your blur settings
       live. Settings can make it solid, or change how see-through it is.<br><br>
@@ -229,12 +250,16 @@ project they're in. It's off until you turn it on.
 
 ## SI on your phone
 
-An Android app shows SI as it is on the computer, with the sidebar as a drawer and a row of terminal keys: every
-session, chat, question and terminal, and SI itself. It reaches the computer over SSH through Tailscale; nothing runs
-on the phone. Pair it in Settings → Phone by scanning the code SI shows. The phone's key can open SI and nothing
-else. Two options there are off until you turn them on: pings to the phone when a session needs you (through
+<img src="docs/phone-dark.webp" alt="SI on the phone, four screens side by side. Home: SI above its box, with What needs me? and How is everyone doing? inside it. The drawer: the sidebar with New session, SI, Files and Agents, Scheduled with the morning briefing and Check the open pull requests at 09:00, then the five sessions. The collision fix in pixel-garden: the end of Claude's explanation, then Do you want to proceed? with the cargo test command and three answers as buttons. A shell in dotfiles: git log and git status in the terminal, and under it a row of keys, Esc, Tab, Ctrl, Alt and the four arrows" width="100%">
+
+An Android app shows SI as it is on the computer: every session, chat, question and terminal, and SI itself, with
+the sidebar as a drawer and a row of terminal keys. Nothing runs on the phone; it reaches the computer over SSH
+through Tailscale. Pair it in Settings → Phone by scanning the code SI shows; the phone's key can open SI and nothing
+else. Two options there are off until you turn them on: a ping to the phone when a session needs you (through
 ntfy.sh, saying only that something does), and keeping the computer awake while agents work and it's plugged in.
 How it works, and how to build it: [phone/README.md](phone/README.md).
+
+<img src="docs/edge.svg" alt="" width="100%">
 
 ## Install
 
@@ -303,9 +328,9 @@ itself.
 
 **Closing SI** quits the app, but the sessions keep running in tmux; open SI again and they are all back. A restart
 of the computer does end them: open one and press Resume, or just write to it, and Claude Code or Codex picks the
-same conversation back up. SI marks
-a waiting session while it is open; it doesn't send desktop notifications. SI's own agent only uses your Claude
-Code plan when you ask it something.
+same conversation back up. While SI is open it marks a session that waits on you; its one desktop notification is
+the morning briefing's. SI's own agent only uses your Claude Code plan when you ask it something, or when a briefing
+runs.
 
 ### The `si` command
 
@@ -315,14 +340,15 @@ SI listens on a socket only your user can open, and the `si` command talks to it
 si status                                        # every session, and what it is waiting on
 si peek <id> [lines]                             # the end of a session's terminal
 si transcript <id> [count]                       # its last chat messages
+si transcript <id> --after 12                    # only the messages after the 12th
 si send <id> <text>                              # type into it and press Enter
 si start --agent claude --project myapp 'add a login page'
 si open <id>                                     # show it in SI
-si notify 'Deploy finished'                      # SI says it on screen
 si choose <id> 1                                 # answer the question it's asking with option 1
+si notify 'Deploy finished'                      # SI says it on screen
 si ask --wait 'what needs me?'                   # ask SI itself, and print its answer
 si projects                                      # the projects in your home folder
-si transcript <id> --after 12                    # only the messages after the 12th
+si watch                                         # what changes in SI, as JSON lines
 si remember --project myapp 'The tests need --release'   # keep a note; without --project it's about you
 si recall myapp [words]                          # your notes and the project's, filtered by the words
 si forget --project myapp 2                      # drop a note, by its number or its words
@@ -342,8 +368,9 @@ Write tests for the date helpers  Done            Claude Code  orbit         ror
 
 `si start` takes `claude`, `codex` or `shell`, and a project's name or a path; it works in the project folder
 unless you add `--worktree`, and prints the new session's id. An id can also be a session's title. The session
-commands need SI to be open; `remember`, `recall` and `forget` work on the files, so they don't, and `si run`
-starts its session through SI when SI is open and straight in tmux when it isn't. Add `--json` for the raw answer.
+commands need SI to be open; `remember`, `recall` and `forget` work on the files, so they don't, and `si run` starts
+its session straight in tmux when SI is closed. `si rpc` and `si launch` are the phone's way in. Add `--json` for the
+raw answer.
 
 ## How it works
 
@@ -358,6 +385,8 @@ flowchart LR
     M["SI, the main agent"] -->|"si status, peek, send"| S["control socket"]
     S --> W
     W --> M
+    Z["systemd timers"] -->|"si run"| S
+    P["Phone, over SSH"] -->|"si rpc"| S
 ```
 
 - **tmux holds the sessions.** Each agent runs in a tmux session named `si-…`. SI doesn't stream every terminal:
@@ -369,6 +398,10 @@ flowchart LR
 - **SI is Claude Code with a control socket.** Each time SI's agent starts, SI writes its instructions to
   `~/.agents/si/main/CLAUDE.md` and allows read-only tools and the `si` command in that folder's
   `.claude/settings.json`, keeping any entries of your own.
+- **Schedules are systemd user timers.** Each calls `si run <name>`, which starts the run through SI's socket, or
+  straight in tmux under a lock when SI is closed, and runs a slot at most once.
+- **The phone is a window on the same socket.** `si rpc` relays the phone's calls to the handlers the desktop
+  window uses, so the phone shows exactly what the window does.
 - **Light on memory.** On a 53 MB conversation, SI uses about 300 MB in total, for the main process, the window and
   the helpers together.
 - **Quiet while you're elsewhere.** What moves by itself (the paint, SI, the rainbow rings and the spinning dots) draws
@@ -377,14 +410,18 @@ flowchart LR
 
 ## Your data
 
-- SI makes no network requests of its own. The one exception: adding a skill from a GitHub link runs a shallow
-  `git clone` of it, with the credentials git already has.
-- The agents do what they always do: Claude Code, Codex and Gemini talk to their own services.
-- Where SI keeps things: sessions in `~/.agents/si/sessions.json`, SI's workspace in `~/.agents/si/main`, its notes
-  in `~/.agents/si/memory`, pasted screenshots in `~/.agents/si/pastes`, sessions on a schedule and their runs in
-  `~/.agents/si/automations` with a timer each in `~/.config/systemd/user` (`si-auto-<name>`), the connector list in
-  `~/.agents/connectors.json`, the shared instructions and skills in
-  `~/.agents`, and settings in the app's local storage. The trash is the standard `~/.local/share/Trash`.
+- SI makes no network requests of its own, with two exceptions: adding a skill from a GitHub link runs a shallow
+  `git clone` of it, with the credentials git already has, and phone pings, if you turn them on, go to ntfy.sh.
+- The agents do what they always do: Claude Code, Codex and Gemini talk to their own services, and to the connectors
+  you add.
+- Where SI keeps things:
+  - sessions in `~/.agents/si/sessions.json`, SI's workspace in `~/.agents/si/main`, its notes in
+    `~/.agents/si/memory`, pasted screenshots in `~/.agents/si/pastes`;
+  - sessions on a schedule and their runs in `~/.agents/si/automations`, with a timer each in
+    `~/.config/systemd/user` (`si-auto-<name>`), and the connector list in `~/.agents/connectors.json`;
+  - paired phones in `~/.ssh/authorized_keys` (marked `si-phone`) and `~/.agents/si/phone.json`;
+  - the shared instructions and skills in `~/.agents`, and settings in the app's local storage. The trash is the
+    standard `~/.local/share/Trash`.
 
 ## Built with
 
@@ -397,9 +434,33 @@ flowchart LR
 | Terminal | xterm.js |
 | Type | Figtree and JetBrains Mono, bundled |
 | Desktop | Hyprland's socket and `hyprctl` for glass and placing windows; X11 directly |
+| Phone | Flutter, with dartssh2 for SSH |
 
 [docs/development.md](docs/development.md) explains the layout of the code, how to build the Arch package, and how
 to run SI offscreen for tests.
+
+## Contributing
+
+SI is young and has only run on Arch with Hyprland, so the most useful help is running it somewhere else and saying
+what breaks. [CONTRIBUTING.md](CONTRIBUTING.md) has how to build it, test it offscreen and send a change; issues
+labelled [good first issue](https://github.com/DevCrazyCube/super-intelligence/labels/good%20first%20issue) and
+[help wanted](https://github.com/DevCrazyCube/super-intelligence/labels/help%20wanted) are ready to pick up.
+Report bugs and ideas through the issue forms, and ask questions in
+[Discussions](https://github.com/DevCrazyCube/super-intelligence/discussions). A security problem goes privately,
+as [SECURITY.md](SECURITY.md) says. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+### What's next
+
+- SI beyond Arch and Hyprland: finding Electron under other names ([#1](https://github.com/DevCrazyCube/super-intelligence/issues/1)),
+  other distributions ([#2](https://github.com/DevCrazyCube/super-intelligence/issues/2)), and the glass and SI on the
+  desktop on KDE Plasma and GNOME ([#4](https://github.com/DevCrazyCube/super-intelligence/issues/4)).
+- A chat view for Gemini CLI sessions ([#3](https://github.com/DevCrazyCube/super-intelligence/issues/3)), and more
+  coding agents ([#5](https://github.com/DevCrazyCube/super-intelligence/issues/5)).
+- Scheduled sessions that say when each run is done, not only the briefing ([#6](https://github.com/DevCrazyCube/super-intelligence/issues/6)), a sturdier Gemini CLI
+  sign-in ([#7](https://github.com/DevCrazyCube/super-intelligence/issues/7)), and the briefing seeing your sessions while SI is closed ([#13](https://github.com/DevCrazyCube/super-intelligence/issues/13)).
+- Connectors checked against the real services: each sign-in with each agent ([#9](https://github.com/DevCrazyCube/super-intelligence/issues/9)) and the briefing's tool
+  names ([#8](https://github.com/DevCrazyCube/super-intelligence/issues/8)).
+- On the phone: attaching files ([#11](https://github.com/DevCrazyCube/super-intelligence/issues/11)), and a layout for landscape ([#12](https://github.com/DevCrazyCube/super-intelligence/issues/12)).
 
 ## How it is built
 
@@ -411,8 +472,9 @@ The direction, the design and the checking are mine.
 The source code of SI, under the MIT license, and the pictures on this page. Every picture is SI's own code
 running offscreen on a made-up example: a home folder with four small projects (orbit, fieldnotes, pixel-garden
 and dotfiles), their git history, and Claude Code and Codex conversations written for the pictures. The agents in
-them are stand-ins that never call a real model, and SI's answer in the SI tab is scripted. The window is laid over
-a generated wallpaper. `scripts/shots/` makes all of it again: see [docs/development.md](docs/development.md).
+them are stand-ins that never call a real model, SI's answer in the SI tab is scripted, and the briefing is set at
+08:30. The window is laid over a generated wallpaper. `scripts/shots/` makes all of it again: see
+[docs/development.md](docs/development.md).
 
 ## License
 

@@ -1,0 +1,26 @@
+name: Idea
+description: Something SI could do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What gets in your way
+      description: The situation, as it happens today. This matters more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you'd like SI to handle it. Rough is fine.
+  - type: textarea
+    id: else
+    attributes:
+      label: What you do instead now
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Helping
+      options:
+        - label: I'd like to work on this myself.

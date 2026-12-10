@@ -11,7 +11,6 @@ import os, random, shutil, subprocess, sys
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-SRC, DST = Path(sys.argv[1]), Path(sys.argv[2])
 WIDTH = 2000          # final width of a picture (the window is drawn at 2x, then scaled down)
 RADIUS = 28           # the window's rounding at 2x, as Hyprland's rounding 14
 MARGIN = 84           # room for the shadow
@@ -90,6 +89,7 @@ def recording(folder, out, walls):
 
 
 if __name__ == '__main__':
+    SRC, DST = Path(sys.argv[1]), Path(sys.argv[2])
     DST.mkdir(parents=True, exist_ok=True)
     keep = os.environ.get('SI_SHOTS_KEEP')
     if keep: shutil.copytree(SRC, keep, dirs_exist_ok=True)

@@ -86,9 +86,17 @@ SI_SCALE=1 SI_FPS=30 sh scripts/shots/take.sh scripts/shots/clips.js   # the two
 `take.sh` builds an example world in a temporary folder (`world.py`: a made-up home with four projects, their git
 history, Claude Code and Codex conversations, skills, SI's notes and session list), starts stand-in agents (`agent.py`)
 on a tmux server of its own, and runs SI offscreen on it with an empty environment, so it can't reach your SI
-profile, your compositor or your tmux. `tour.js` walks the screens; `finish.py` lays each frame over a generated
-wallpaper with rounded corners and a soft shadow, and writes WebP files to `docs/`. Needs a Wayland session to draw
-in, Pillow, and `img2webp` (libwebp) for the recordings.
+profile, your compositor or your tmux. `tour.js` walks the screens, then adds two connectors, schedules a session
+and runs the morning briefing once through the stand-ins (`clis.py`) for the pictures of those. `finish.py` lays each
+frame over a generated wallpaper with rounded corners and a soft shadow, and writes WebP files to `docs/`. Needs a
+Wayland session to draw in, Pillow, and `img2webp` (libwebp) for the recordings.
+
+The phone's picture is four screens from `phone.sh` (see [phone/README.md](../phone/README.md#testing)), side by side
+in the same frame:
+
+```sh
+python3 scripts/shots/phones.py docs/phone-dark.webp home.png drawer.png chat.png terminal.png
+```
 
 The stand-ins never call a real agent. The permission question in the collision session is drawn by `agent.py`;
 answering yes makes it add two turns to that conversation, the way Claude Code would.

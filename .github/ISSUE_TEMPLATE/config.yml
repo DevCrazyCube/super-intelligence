@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A question, or showing what you made
+    url: https://github.com/DevCrazyCube/super-intelligence/discussions
+    about: Ask and talk in Discussions. Issues are for bugs and ideas.
+  - name: A security problem
+    url: https://github.com/DevCrazyCube/super-intelligence/security/advisories/new
+    about: Report it privately, not in an issue. SECURITY.md says what to include.
