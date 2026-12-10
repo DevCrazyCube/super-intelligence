@@ -380,6 +380,7 @@ flowchart LR
 | App | Electron 42, with the interface in plain HTML, CSS and JavaScript: no framework, no bundler, no npm packages |
 | Sessions | tmux, and a small Python helper for terminals |
 | Graphics | three.js for SI, a WebGL2 fluid simulation for the paint, GSAP for motion |
+| Logos | Connector logos from [Simple Icons](https://simpleicons.org) (CC0) |
 | Terminal | xterm.js |
 | Type | Figtree and JetBrains Mono, bundled |
 | Desktop | Hyprland's socket and `hyprctl` for glass and placing windows; X11 directly |
