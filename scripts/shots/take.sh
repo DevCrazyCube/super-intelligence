@@ -3,7 +3,10 @@
 # (agent.py) on a tmux server of its own, drives SI through its screens offscreen (tour.js), and writes the
 # pictures to docs/. No real agent runs and nothing outside the temporary folder is touched.
 #
-#   sh scripts/shots/take.sh [tour.js]
+#   sh scripts/shots/take.sh [tour.js [after.js]]
+#
+# With a second script, SI quits after the first and starts again on the same world and tmux server, then runs it:
+# for checking what lasts across a restart.
 set -eu
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
@@ -34,11 +37,13 @@ done
 # SI itself, offscreen: an empty environment apart from the Wayland connection it draws through, so it can't reach
 # your SI profile (~/.config/SI), your compositor's controls or your tmux; everything it writes stays in the temporary folder
 S=${SI_SCALE:-2} SZ=${SI_SIZE:-1440x900}
-env -i HOME="$W/home" USER=sam PATH="$W/bin:/usr/bin" SHELL=/bin/bash LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 \
+launch() { env -i HOME="$W/home" USER=sam PATH="$W/bin:/usr/bin" SHELL=/bin/bash LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 \
   WAYLAND_DISPLAY="${WAYLAND_DISPLAY:?needs a Wayland session to draw in}" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:?}" \
   XDG_CONFIG_HOME="$W/home/.config" XDG_DATA_HOME="$W/home/.local/share" XDG_CACHE_HOME="$W/home/.cache" \
   XDG_STATE_HOME="$W/home/.local/state" TMUX_TMPDIR="$W/tmux" SI_CTL_SOCK="$W/ctl.sock" \
   SI_SHOT="$W/last.png" SI_SHOT_DIR="$W/shots" SI_SHOT_GLASS=1 SI_SHOT_HOST=workstation SI_SCALE="$S" SI_SIZE="$SZ" \
-  SI_FPS="${SI_FPS:-15}" SI_TEST="${1:-scripts/shots/tour.js}" \
-  /usr/lib/electron42/electron --ozone-platform=wayland --lang=en-US app 2>&1 | grep -E '^(SI_TEST>|console>)' || true
+  SI_FPS="${SI_FPS:-15}" SI_TEST="$1" \
+  /usr/lib/electron42/electron --ozone-platform=wayland --lang=en-US app 2>&1 | grep -E '^(SI_TEST>|console>)' || true; }
+launch "${1:-scripts/shots/tour.js}"
+if [ -n "${2:-}" ]; then launch "$2"; fi
 SI_SCALE="$S" SI_SIZE="$SZ" python3 scripts/shots/finish.py "$W/shots" "${SI_SHOTS_OUT:-docs}"

@@ -97,8 +97,8 @@ svg.defs{position:absolute;width:0;height:0;overflow:hidden}
 .brand small{font-weight:400;color:var(--ink3);font-size:13px}
 #nav{position:relative;display:grid;gap:2px;padding:0 8px;flex:none}
 .ind{position:absolute;left:8px;right:8px;top:0;height:34px;border-radius:var(--r);background:var(--surf);border:1px solid var(--line);box-shadow:var(--sh);pointer-events:none;opacity:0}
-.has-ind>.nr{position:relative;z-index:1}
-.has-ind>.nr.on{background:none;border-color:transparent;box-shadow:none}
+.has-ind>.nr,.has-ind>.srow>.nr{position:relative;z-index:1}
+.has-ind>.nr.on,.has-ind>.srow>.nr.on{background:none;border-color:transparent;box-shadow:none}
 .nr{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:var(--r);border:1px solid transparent;background:none;color:var(--ink2);text-decoration:none;width:100%;text-align:left;font-size:14px}
 .nr:hover{background:var(--hov);color:var(--ink)}
 .nr.on{background:var(--surf);border-color:var(--line);color:var(--ink);font-weight:600;box-shadow:var(--sh)}
@@ -108,6 +108,19 @@ svg.defs{position:absolute;width:0;height:0;overflow:hidden}
 #slist{position:relative;flex:1;overflow:auto;display:grid;gap:2px;align-content:start;padding:0 8px 16px}
 #slist .nr{font-size:13.5px}
 #slist .nr .lg{opacity:.95}
+/* a session row: its ⋯ button shows on hover and focus, over the end of the row */
+.srow{display:grid;min-width:0}
+.srow>*{grid-area:1/1;min-width:0}
+.srow>.sm{justify-self:end;align-self:center;position:relative;z-index:2;width:26px;height:26px;margin-right:4px;border-radius:6px;opacity:0;pointer-events:none}
+.srow:hover>.nr{background:var(--hov);color:var(--ink)}
+.srow>.sm:hover,.srow.open>.sm{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+.srow:is(:hover,:focus-within,.open)>.sm{opacity:1;pointer-events:auto}
+.srow:is(:hover,:focus-within,.open)>.nr{padding-right:34px}
+@media (hover:none){.srow>.sm{opacity:1;pointer-events:auto}.srow>.nr{padding-right:34px}}
+.srow>.nr.renaming{padding-right:4px;color:var(--ink)}
+.srow:has(>.renaming)>.sm{display:none}
+#sren{flex:1;min-width:0;height:26px;margin-left:-5px;padding:0 6px;border:1px solid color-mix(in srgb,var(--acc) 65%,transparent);border-radius:6px;background:var(--surf);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent);color:var(--ink);font:500 13.5px var(--sans);outline:0}
+#sren::selection{background:color-mix(in srgb,var(--acc) 30%,transparent)}
 .sfoot{border-top:1px solid var(--line);padding:14px 18px 16px;display:grid;gap:10px;font-size:13px;color:var(--ink3);flex:none}
 .use{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px 8px}
 .bar{grid-column:1/-1;height:4px;border-radius:2px;background:var(--line);display:flex;gap:2px;overflow:hidden}
@@ -152,6 +165,8 @@ a.row:hover{background:var(--hov)}
 .btn.gh{border-color:transparent;background:transparent;color:var(--ink2)}
 .btn.gh:hover{background:var(--hov);color:var(--ink)}
 .btn.dan{color:var(--del)}
+.btn.pri.dan{background:var(--del);border-color:var(--del);color:var(--onink)}
+.btn.pri.dan:hover{background:color-mix(in srgb,var(--del) 86%,var(--bg))}
 .btn[disabled]{opacity:.5;pointer-events:none}
 .ib{width:32px;height:32px;display:grid;place-items:center;border:0;background:none;border-radius:var(--r);color:var(--ink3);flex:none}
 .ib:hover{background:var(--hov);color:var(--ink)}

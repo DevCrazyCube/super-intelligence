@@ -27,7 +27,7 @@ const M={
   slideIn(el){if(!el||!M.on())return;enter([el],{opacity:0,transform:'translateX(-10px)'},{d:.55})},
   /* the pill behind the current page or session slides to its new place */
   ind(c){if(!c)return;let k=c.querySelector(':scope>.ind');if(!k){k=document.createElement('i');k.className='ind';k.setAttribute('aria-hidden','true');c.prepend(k)}c.classList.add('has-ind');
-    const on=c.querySelector(':scope>.nr.on');if(!on){k.style.opacity=0;c._ind=null;return}
+    const on=c.querySelector(':scope>.nr.on,:scope>.srow>.nr.on');if(!on){k.style.opacity=0;c._ind=null;return}
     const r={y:on.offsetTop,h:on.offsetHeight},p=c._ind;c._ind=r;
     if(!p||!M.on()){if(G)G.set(k,{y:r.y,height:r.h,opacity:1});else Object.assign(k.style,{transform:`translateY(${r.y}px)`,height:r.h+'px',opacity:1});return}
     G.fromTo(k,{y:p.y,height:p.h,opacity:1},{y:r.y,height:r.h,duration:.55})},

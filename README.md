@@ -84,6 +84,9 @@ manager, and `/` suggests the agent's own commands (`/compact`, `/model` and the
 In the Terminal tab the wheel scrolls back through the session's history. Ctrl+Shift+C and Ctrl+Shift+V copy and
 paste, and Ctrl+C copies when text is selected. Ctrl+V still goes to the agent, so Claude Code can paste a screenshot.
 
+Right-click a session in the sidebar, or use its ⋯ button, to rename it (F2) or delete it (Del): deleting ends its
+tmux session and takes it off the list, while the agent's conversation stays on disk for Resume.
+
 ### Answering from the chat
 
 <table>

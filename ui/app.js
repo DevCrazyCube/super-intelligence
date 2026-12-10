@@ -44,7 +44,7 @@ function openModal(h){const m=$('#modal');++st.mt;if(G)G.killTweensOf(m);m.inner
 function closeModal(){const m=$('#modal');if(!m.classList.contains('on'))return;if(st.skr&&st.skr.token&&APP)APP.skillForget(st.skr.token);st.skr=null;const k=++st.mt;M.out(m.firstElementChild,null,{y:8,scale:.975});M.scrim(m,false,()=>{if(st.mt!==k)return;m.classList.remove('on');m.innerHTML=''})}
 const dhd=(t,id='')=>`<div class="dhd"><h2${id?` id="${id}"`:''}>${esc(t)}</h2><button type="button" class="ib" data-a="close" aria-label="Close">${ic('x')}</button></div>`;
 const MOD=/Mac|iP(hone|ad)/.test(navigator.platform)?'⌘':'Ctrl';
-function ask(t,b,btn,fn){st.cfm=fn;openModal(`<div class="dlg glow" role="dialog" aria-label="${esc(t)}"><h2>${esc(t)}</h2><p>${b}</p><div class="dact"><button class="btn gh" data-a="close">Cancel</button><button class="btn pri" data-a="cfm">${esc(btn)}</button></div></div>`)}
+function ask(t,b,btn,fn,cls=''){st.cfm=fn;openModal(`<div class="dlg glow" role="dialog" aria-label="${esc(t)}"><h2>${esc(t)}</h2><p>${b}</p><div class="dact"><button class="btn gh" data-a="close">Cancel</button><button class="btn pri${cls?' '+cls:''}" data-a="cfm">${esc(btn)}</button></div></div>`)}
 
 /* routes */
 const TABS=[['home','SI','orbit'],['files','Files','folder'],['agents','Agents','agents']];
@@ -61,12 +61,15 @@ const go=h=>{document.body.classList.remove('nav');if(location.hash.slice(1)===h
 const main=$('#main');
 
 /* sidebar */
+const srowH=(s,on)=>`<div class="srow${st.smenu===s.id?' open':''}"><a class="nr${on?' on':''}" href="#session-${s.id}" data-s="${s.id}" title="${AG[s.ag].n} in ${esc(PJ[s.p]?.n)}" aria-keyshortcuts="F2 Delete">${logo(s.ag)}<span class="t">${esc(s.t)}</span>${stDot(s)}</a><button type="button" class="ib sm" data-a="smenu" data-s="${s.id}" aria-label="Rename or delete ${esc(s.t)}" aria-haspopup="menu" aria-expanded="${st.smenu===s.id}">${ic('dots')}</button></div>`;
 function side(){const r=R(),nn=S.filter(needs).length;
   $('#nav').innerHTML=`<button class="nr" data-a="new">${ic('new')}New session</button>`+TABS.map(([k,l,i])=>`<a class="nr${r.tab===k?' on':''}" href="#${k}"${r.tab===k?' aria-current="page"':''}>${ic(i)}<span class="nl">${l}</span>${k==='home'&&nn?`<span class="ncount" aria-label="${nn} need you">${nn}</span>`:''}</a>`).join('');
   const L2=[...S.filter(needs).sort((a,b)=>a.since-b.since),...S.filter(s=>!needs(s)&&s.st!=='done'),...S.filter(s=>s.st==='done')];
-  const seen=new Set([...$('#slist').querySelectorAll('a.nr')].map(a=>a.getAttribute('href')));
-  $('#slist').innerHTML=L2.length?L2.map(s=>`<a class="nr${r.s===s?' on':''}" href="#session-${s.id}" title="${AG[s.ag].n} in ${esc(PJ[s.p]?.n)}">${logo(s.ag)}<span class="t">${esc(s.t)}</span>${stDot(s)}</a>`).join(''):`<p class="hint" style="padding:4px 10px">Sessions you start show up here.</p>`;
-  M.ind($('#nav'));M.ind($('#slist'));if(seen.size)$('#slist').querySelectorAll('a.nr').forEach(a=>{if(!seen.has(a.getAttribute('href')))M.slideIn(a)});
+  // while a session is being renamed its row holds the text box, so the list waits until that's done
+  if(st.ren)st.renStale=1;else{const seen=new Set([...$('#slist').querySelectorAll('a.nr')].map(a=>a.getAttribute('href')));
+  $('#slist').innerHTML=L2.length?L2.map(s=>srowH(s,r.s===s)).join(''):`<p class="hint" style="padding:4px 10px">Sessions you start show up here.</p>`;
+  if(seen.size)$('#slist').querySelectorAll('a.nr').forEach(a=>{if(!seen.has(a.getAttribute('href')))M.slideIn(a.parentNode)})}
+  M.ind($('#nav'));M.ind($('#slist'));
   $('#sfoot').innerHTML=`<button class="nr" data-a="settings">${ic('tune')}Settings</button>`+(APP?`<p>SI ${esc(APP.version)} on ${esc(APP.host||'this machine')}</p>`:`<div class="use">${logo('claude')}<span>Claude</span><span class="num">62%</span><div class="bar"><i style="width:62%"></i></div></div><div class="use">${logo('codex')}<span>Codex</span><span class="num">41%</span><div class="bar"><i style="width:41%"></i></div></div><p>Of each 5-hour limit, sample numbers. The sessions are scripted; the folders are yours.</p>`);
   $('#ttl').textContent=r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='file'?r.f.rel:r.v==='skills'?'Skills':TABS.find(t=>t[0]===r.tab)[1]}
 
@@ -453,13 +456,13 @@ async function pollTranscript(s){if(!s.real||s.ag==='shell'||s.polling)return;s.
   const r=await APP.transcript(s.ag,s.cwdAbs,s.created-5000,s.sid||null,s.tn||0,s.tf||null);
   if(!r||r.error||(!r.reset&&!r.msgs.length))return;
   if(r.reset){if(s.main&&!r.total&&s.msgs.length)return;s.tx=r.msgs;s.wfrom=null;s.open=new Set();
-    if(s.gen&&r.first){s.t=ttl(r.first);s.gen=0;saveSessions();paint()}}
+    if(s.gen&&!s.named&&r.first){s.t=ttl(r.first);s.gen=0;saveSessions();paint()}}
   else s.tx.push(...r.msgs);
   s.tf=r.file;s.tn=r.total;s.msgs=s.tx;
   if(s.main&&s.pq){if(s.tx.slice(-30).some(m=>m.r==='u'&&m.x.trim()===s.pq))s.pq=null;else s.msgs=[...s.tx,{...Um(s.pq),img:s.pimg||[]}]}
   if(R().s===s&&s.tab==='chat')paintSession(s);if(s.main&&R().v==='home')paintMain();if(s.main)spotPush()}finally{s.polling=0}}
 setInterval(()=>{const s=R().s;if(s&&s.real&&s.tab==='chat'&&s.st!=='done')pollTranscript(s)},1500);
-function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,created:s.created,st:s.st==='done'?'done':'run'})))}
+function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,named:s.named||0,created:s.created,st:s.st==='done'?'done':'run'})))}
 const absOf=path=>path==='~'?APP.home:path.startsWith('~/')?APP.home+path.slice(1):path;
 const inTmux=s=>!!(st.tools.tmux&&s.tmux);
 const tmKickSoon=()=>setTimeout(tmWatch,300);
@@ -488,6 +491,36 @@ APP&&APP.tmux.onState(L=>{for(const id in L){const s=SS[id],x=L[id];if(!s)contin
   else if(had!==JSON.stringify(s.ask||0)){if(s.main){paintMain();spotPush()}else if(R().s===s)paintSession(s)}}});
 APP&&APP.pty.onData((id,d)=>{const s=SS[id];if(!s)return;if(s.xt)s.xt.write(d);if(inTmux(s))return;s.lastData=Date.now();if(!s.xt)s.buf=((s.buf||'')+d).slice(-200000);feed(s,d)});
 APP&&APP.pty.onExit((id,code)=>{const s=SS[id];if(!s)return;if(inTmux(s)){s.pty=0;tmKickSoon();return}if(s.main){s.on=false;s.st='run';if(s.wait){s.wait=false;s.msgs.push({r:'n',x:`SI's Claude Code session ended${code?` with exit code ${code}`:''}. Ask again to start it.`})}if(s.xt)s.xt.write('\r\n\x1b[2m[SI ended]\x1b[0m\r\n');paintMain();return}s.st='done';s.ended=Date.now();s.msgs.push({r:'n',x:`The session ended${code?` with exit code ${code}`:''}.`});if(s.xt)s.xt.write('\r\n\x1b[2m[session ended]\x1b[0m\r\n');saveSessions();paint()});
+
+/* the sidebar's sessions: rename one in place, or delete it. A name you give stays: titles SI makes up from the
+   conversation never replace it. Deleting ends the session's own tmux session and drops it from the list; the agent's
+   conversation stays on disk, where Resume finds it. SI itself isn't in the list and can't be deleted */
+const srowOf=id=>$(`#slist [data-s="${id}"]`)?.closest('.srow');
+function sesMenu(s,x,y){if(!s)return;const it=(a,i,l,k,c='')=>`<button role="menuitem" data-a="${a}" data-s="${s.id}"${c?` class="${c}"`:''}>${ic(i)}<span>${l}</span><kbd>${k}</kbd></button>`;
+  showCtx(x,y,it('sren','pencil','Rename','F2')+'<hr>'+it('sdel','trash','Delete','Del','mi'));CTX.dataset.s=s.id;CTX.setAttribute('aria-label',s.t);st.smenu=s.id;
+  const row=srowOf(s.id);if(row){row.classList.add('open');row.querySelector('.sm').setAttribute('aria-expanded','true')}
+  CTX._off=back=>{st.smenu=null;const r=srowOf(s.id);if(!r)return;r.classList.remove('open');const b=r.querySelector('.sm');b.setAttribute('aria-expanded','false');if(back)r.querySelector('a.nr').focus()}}
+function renStart(s){if(!s||s.main)return;hideCtx();if(st.ren)renEnd(false);const a=$(`#slist a.nr[data-s="${s.id}"]`);if(!a)return;st.ren=s.id;
+  const d=document.createElement('div');d.className=a.className+' renaming';d.dataset.s=s.id;
+  d.innerHTML=`${logo(s.ag)}<input type="text" id="sren" value="${esc(s.t)}" maxlength="120" aria-label="Session name" spellcheck="false" autocomplete="off">`;
+  a.replaceWith(d);const i=$('#sren');i.focus();i.select()}
+// Enter or leaving the box keeps the new name, Escape keeps the old one; an empty name isn't one. Only this row is
+// redrawn, so a click on another row that took the focus away still lands
+function renEnd(save,back){const s=SS[st.ren],box=$('#sren'),v=(box?.value||'').replace(/\s+/g,' ').trim();st.ren=null;
+  if(!s||!box){side();return}if(save&&v&&v!==s.t){s.t=v;s.named=1;s.gen=0;saveSessions();if(R().s===s)paintSession(s)}
+  const d=box.closest('.srow');d.insertAdjacentHTML('afterend',srowH(s,R().s===s));d.remove();M.ind($('#slist'));if(R().s===s)$('#ttl').textContent=s.t;
+  if(st.renStale){st.renStale=0;setTimeout(()=>{if(!st.ren)side()},600)}if(back)$(`#slist a.nr[data-s="${s.id}"]`)?.focus()}
+function delAsk(s){if(!s||s.main||s.tmux==='si-main')return;hideCtx();const ag=AG[s.ag].n,run=s.st!=='done';
+  const what=!s.real?'The session leaves this list.':s.foreign?`The session leaves this list. Its tmux session <code>${esc(s.tmux)}</code> keeps running.`
+    :`${run?(s.ag==='shell'?'Its terminal closes and the session':`${ag} stops and the session`):'The session'} leaves this list.${s.ag==='shell'?'':s.ag==='claude'||s.ag==='codex'?' Its conversation stays on disk, so Resume can pick it up again.':` What ${ag} saved stays on disk.`}`;
+  ask(`Delete “${s.t}”?`,what,'Delete',()=>delSess(s),'dan')}
+async function delSess(s){if(!s||s.main||s.tmux==='si-main'||!SS[s.id])return;const open=R().s===s;
+  if(s.real){if(inTmux(s)){if(s.pty){APP.pty.kill(s.id,false);s.pty=0}
+      // only this session's own tmux session, and only while no other row in the list is showing it
+      if(!s.foreign&&s.st!=='done'&&/^si-/.test(s.tmux)&&!S.some(x=>x!==s&&x.tmux===s.tmux&&x.st!=='done'))await APP.tmux.kill(s.tmux)}
+    else if(s.st!=='done')APP.pty.kill(s.id,!s.foreign)}
+  clearTimeout(s.tm);clearInterval(s.iv);clearTimeout(s.dtm);s.busy=false;if(s.xt){try{s.xt.dispose()}catch{}s.xt=null;s.xel=null;s.fit=null}if(st.termS===s)st.termS=null;
+  S.splice(S.indexOf(s),1);delete SS[s.id];saveSessions();tmWatch();if(open)go('home');else paint();toast(`Deleted ${s.t}`)}
 
 /* starting sessions */
 function wsOpts(id){const p=PJ[id];return p&&p.br?`<label class="chk"><input type="checkbox" id="nswt" checked> Work in a new worktree</label><input type="text" id="nsb" value="agent/new-task" aria-label="Branch name" spellcheck="false"><p class="hint">Main stays untouched until you merge.</p>`:`<p class="hint">${esc(p?p.n:'This folder')} isn't a git repository, so the agent works in the folder directly.</p>`}
@@ -648,7 +681,7 @@ const inFM=()=>{const v=R().v;return (v==='files'||v==='project')&&!!$('#fm')};
 const selArr=()=>[...fm.sel];
 
 /* events */
-document.addEventListener('pointerdown',e=>{if(CTX&&!e.target.closest('.ctx'))hideCtx();if(PK&&!e.target.closest('#pkm')&&!e.target.closest('[data-a=pk]'))closePicker()},true);
+document.addEventListener('pointerdown',e=>{if(CTX&&!e.target.closest('.ctx')){const m=e.target.closest('[data-a=smenu]');st.ctxWas=m&&m.dataset.s===CTX.dataset.s?{id:m.dataset.s,t:performance.now()}:null;hideCtx()}if(PK&&!e.target.closest('#pkm')&&!e.target.closest('[data-a=pk]'))closePicker()},true);
 addEventListener('resize',()=>closePicker());
 document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal();
   const r=R();if(r.s&&r.s.menu&&!e.target.closest('.menu,[data-a=menu]')){r.s.menu=false;paintSession(r.s)}
@@ -659,6 +692,9 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'new':newSess();break;
   case 'nav':document.body.classList.toggle('nav');break;
   case 'menu':s.menu=!s.menu;paintSession(s);break;
+  case 'smenu':{const id=b.dataset.s,w=st.ctxWas;st.ctxWas=null;if(w&&w.id===id&&performance.now()-w.t<800)break;const q=b.getBoundingClientRect();sesMenu(SS[id],q.left,q.bottom+4)}break;
+  case 'sren':renStart(s);break;
+  case 'sdel':delAsk(s);break;
   case 'tab':s.tab=v;setTab(s);break;
   case 'choose':choose(b.closest('#mth,#mcol')||R().v==='home'?MAIN:R().s,+v);break;
   case 'steps':{const k=+v;s.open.has(k)?s.open.delete(k):s.open.add(k);s===MAIN?paintMain():paintSession(s)}break;
@@ -745,11 +781,14 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'freload':refresh();break;
   case 'fopendir':$('#fmdir').click();break;
   }});
-document.addEventListener('focusout',e=>{if(e.target.id==='fren'&&fm.ren)opRename(fm.ren,e.target.value);if(e.target.id==='fpath'&&fm.pedit){setTimeout(()=>{if(fm.pedit&&document.activeElement?.id!=='fpath'){fm.pedit=false;fmPaint()}},150)}});
+document.addEventListener('focusout',e=>{if(e.target.id==='sren'&&st.ren)renEnd(true);if(e.target.id==='fren'&&fm.ren)opRename(fm.ren,e.target.value);if(e.target.id==='fpath'&&fm.pedit){setTimeout(()=>{if(fm.pedit&&document.activeElement?.id!=='fpath'){fm.pedit=false;fmPaint()}},150)}});
 document.addEventListener('keydown',e=>{const t=e.target;
   if((t.id==='mq'||t.id==='ci')&&sgKey(e))return;
+  if(t.id==='sren'){if(e.key==='Enter'&&!e.isComposing){e.preventDefault();renEnd(true,true)}else if(e.key==='Escape'){e.preventDefault();renEnd(false,true)}return}
+  if(t.matches?.('#slist a.nr[data-s]')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!$('#modal').classList.contains('on')){const s=SS[t.dataset.s];
+    if(e.key==='F2'){e.preventDefault();renStart(s);return}if(e.key==='Delete'){e.preventDefault();delAsk(s);return}}
   if(PK&&e.key==='Escape'){e.preventDefault();closePicker(true);return}
-  if(CTX&&e.key==='Escape'){hideCtx();return}
+  if(CTX&&e.key==='Escape'){hideCtx(true);return}
   if(CTX&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const bs=[...CTX.querySelectorAll('button')],i=bs.indexOf(document.activeElement);bs[(i+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus();return}
   if(e.key==='Escape'&&(DR||BAND)){if(DR)endDrag(e,true);if(BAND){BAND.el?.remove();BAND=null}return}
   const open=$('#modal').classList.contains('on');
@@ -784,7 +823,11 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.id==='nswt'){$('#nsb').hidden=!t.checked;$('#nsw .hint').hidden=!t.checked}
   else if(t.name==='ag'){M.seg(t.closest('.seg'));const sh=t.value==='shell';$('#nsl').textContent=sh?'First command':'First message';$('#nsq').placeholder=sh?'For example git status':'What should it do?'}});
 document.addEventListener('submit',e=>{const f=e.target.id;if(f==='nsf'){e.preventDefault();createSess()}else if(f==='mf'){e.preventDefault();MAIN.wait?mainStop():mainAsk($('#mq').value)}else if(f==='skf'){e.preventDefault();skSubmit()}else if(f==='setf'){e.preventDefault();closeModal()}});
-document.addEventListener('dblclick',e=>{const r=e.target.closest('#rlist .rr');if(r){st.rsel=r.dataset.v;createSess()}});
+document.addEventListener('dblclick',e=>{const r=e.target.closest('#rlist .rr');if(r){st.rsel=r.dataset.v;createSess();return}
+  const n=e.target.closest('#slist a.nr[data-s] .t');if(n){e.preventDefault();getSelection()?.removeAllRanges();renStart(SS[n.parentNode.dataset.s])}});
+// right-click on a session in the sidebar, or the menu key on one: Rename and Delete
+document.addEventListener('contextmenu',e=>{const a=e.target.closest('#slist .srow');const s=a&&SS[a.querySelector('[data-s]')?.dataset.s];if(!s||st.ren===s.id)return;
+  e.preventDefault();let x=e.clientX,y=e.clientY;if(!x&&!y){const q=a.getBoundingClientRect();x=q.left+28;y=q.bottom+4}sesMenu(s,x,y)});
 addEventListener('hashchange',()=>{document.body.classList.remove('nav');view()});
 
 /* start */

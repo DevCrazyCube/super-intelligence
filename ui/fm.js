@@ -243,7 +243,7 @@ document.addEventListener('dblclick',e=>{const el=e.target.closest('#fmv [data-k
 
 /* context menu */
 let CTX=null;
-function hideCtx(){if(CTX){CTX.remove();CTX=null}}
+function hideCtx(back){if(CTX){const f=CTX._off;CTX.remove();CTX=null;if(f)f(back)}}
 function ctxItems(){const s=[...fm.sel],one=s.length===1?s[0]:null,tr=fm.cur.trash,canPaste=fm.clip&&fm.clip.nodes.length&&!tr;
   const it=(a,i,l,k,cls='')=>`<button role="menuitem" data-a="${a}"${cls?` class="${cls}"`:''}>${i.startsWith('<')?i:ic(i)}<span>${l}</span>${k?`<kbd>${k}</kbd>`:''}</button>`;
   if(tr)return s.length?it('frestore','undo','Restore')+'<hr>'+it('fempty','trash','Empty trash','', 'mi'):it('fempty','trash','Empty trash','','mi');
@@ -254,7 +254,7 @@ function showCtx(x,y,html){hideCtx();const m=document.createElement('div');m.cla
 document.addEventListener('contextmenu',e=>{const v=e.target.closest('#fmv');const pl=e.target.closest('#fplaces [data-v^="pin:"]');
   if(pl&&!APP){e.preventDefault();const name=pl.dataset.v.slice(4);showCtx(e.clientX,e.clientY,`<button role="menuitem" data-a="funpin" data-v="${esc(name)}">${ic('places')}<span>Unpin from places</span></button>`);return}
   if(!v)return;e.preventDefault();const el=elK(e.target);if(el){const x=nodeAtEl(el);if(!fm.sel.has(x)){selectOnly(x);fmPaint('sel')}}else{fm.sel.clear();fmPaint('sel')}showCtx(e.clientX,e.clientY)});
-addEventListener('blur',hideCtx);
+addEventListener('blur',()=>hideCtx());
 
 /* keyboard */
 function cols(){const els=[...$('#fmv').querySelectorAll('[data-k]')];if(fm.view!=='icons'||els.length<2)return 1;const t=els[0].offsetTop;let c=0;for(const e of els){if(e.offsetTop!==t)break;c++}return c||1}
