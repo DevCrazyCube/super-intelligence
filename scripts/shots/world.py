@@ -735,12 +735,13 @@ def menu(c):
 
 
 def stand_ins():
-    """Stand-ins for the agent CLIs, so SI finds them on PATH. They never call a real agent."""
+    """Stand-ins for the agent CLIs, so SI finds them on PATH, and for what connectors and scheduled sessions run
+    (clis.py). They never call a real agent, systemd or the desktop's notifications."""
     b = OUT / 'bin'; b.mkdir(parents=True, exist_ok=True)
-    agent = Path(__file__).with_name('agent.py')
-    for name in ['claude', 'codex', 'gemini']:
+    clis = Path(__file__).with_name('clis.py')
+    for name in ['claude', 'codex', 'gemini', 'systemctl', 'notify-send', 'systemd-run']:
         f = b / name
-        f.write_text(f'#!/bin/sh\nexec python3 -I "{agent}" idle {name} "$@"\n'); f.chmod(0o755)
+        f.write_text(f'#!/bin/sh\nexec python3 -I "{clis}" {name} "$@"\n'); f.chmod(0o755)
 
 
 if __name__ == '__main__':

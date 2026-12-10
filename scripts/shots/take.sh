@@ -24,6 +24,8 @@ case "$sock" in "$W"/*) ;; *) echo "tmux would not be isolated ($sock); stopping
 A="python3 -I $ROOT/scripts/shots/agent.py"
 tmx new-session -d -s si-orb1 -x 132 -y 36 -c "$W/home/orbit" "$A idle claude"
 tmx set -g status off
+# what the stand-ins SI starts in tmux are asked to do goes into the same log as the rest (clis.py)
+tmx set-environment -g SI_CALLS "$W/calls.jsonl"
 tmx new-session -d -s si-fld1 -x 132 -y 36 -c "$W/home/fieldnotes" "$A idle codex"
 tmx new-session -d -s si-pix1 -x 132 -y 36 -c "$W/home/pixel-garden" "$A menu $W/menu.json"
 tmx new-session -d -s si-dot1 -x 132 -y 36 -c "$W/home/dotfiles" "bash --norc --noprofile -i"
@@ -42,7 +44,8 @@ launch() { env -i HOME="$W/home" USER=sam PATH="$W/bin:/usr/bin" SHELL=/bin/bash
   XDG_CONFIG_HOME="$W/home/.config" XDG_DATA_HOME="$W/home/.local/share" XDG_CACHE_HOME="$W/home/.cache" \
   XDG_STATE_HOME="$W/home/.local/state" TMUX_TMPDIR="$W/tmux" SI_CTL_SOCK="$W/ctl.sock" \
   SI_SHOT="$W/last.png" SI_SHOT_DIR="$W/shots" SI_SHOT_GLASS=1 SI_SHOT_HOST=workstation SI_SCALE="$S" SI_SIZE="$SZ" \
-  SI_FPS="${SI_FPS:-15}" SI_TEST="$1" \
+  SI_FPS="${SI_FPS:-15}" SI_TEST="$1" SI_CALLS="$W/calls.jsonl" SI_SYSTEMCTL="$W/bin/systemctl" SI_UNIT_DIR="$W/units" \
+  SI_NOTIFY_LOG="$W/notify.jsonl" SI_NOTIFY_SEND="$W/bin/notify-send" SI_RUN_SETTLE=1 SI_RUN_WAIT=90 \
   /usr/lib/electron42/electron --ozone-platform=wayland --lang=en-US app 2>&1 | grep -E '^(SI_TEST>|console>)' || true; }
 launch "${1:-scripts/shots/tour.js}"
 if [ -n "${2:-}" ]; then launch "$2"; fi

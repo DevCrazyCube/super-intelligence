@@ -12,6 +12,7 @@ def artifact():
     h = read('index.html')
     h = re.sub(r'<!--APP-->.*?<!--/APP-->\n?', '', h, flags=re.S).replace('<!--DEMO-->', '').replace('<!--/DEMO-->', '')
     h = h.replace('<link rel="stylesheet" href="style.css">', '<style>\n' + read('style.css') + '</style>')
+    h = h.replace('<link rel="stylesheet" href="auto.css">', '<style>\n' + read('auto.css') + '</style>')
     snap = os.path.join(ROOT, 'build', 'snapshot.json')
     data = json.dumps(json.load(open(snap, encoding='utf-8')), separators=(',', ':'), ensure_ascii=False) if os.path.exists(snap) else '[]'
     # the snapshot is a real file tree: keep the builder's login name out of a page that gets published
@@ -39,7 +40,7 @@ def app():
     os.makedirs(os.path.join(dst, 'vendor'), exist_ok=True)
     for f in os.listdir(os.path.join(UI, 'vendor')):
         shutil.copy(os.path.join(UI, 'vendor', f), os.path.join(dst, 'vendor', f))
-    for f in ('index.html', 'buddy.html', 'spot.html', 'spot.js', 'shade.html', 'shade.js', 'style.css', 'pace.js', 'motion.js', 'mascot.js', 'paint.js', 'icons.js', 'base.js', 'fm.js', 'mention.js', 'app.js'):
+    for f in ('index.html', 'buddy.html', 'spot.html', 'spot.js', 'shade.html', 'shade.js', 'style.css', 'pace.js', 'motion.js', 'mascot.js', 'paint.js', 'icons.js', 'base.js', 'fm.js', 'mention.js', 'auto.js', 'auto.css', 'app.js'):
         h = read(f)
         if f == 'index.html':
             h = re.sub(r'<!--DEMO-->.*?<!--/DEMO-->\n?', '', h)

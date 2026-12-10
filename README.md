@@ -165,6 +165,28 @@ SI keeps one hub in `~/.agents`: an `AGENTS.md` every agent reads, and a `skills
 and Codex's own. Skills shows what each skill costs in every session, lets you switch skills off per tool, and adds
 new ones: write one, pull one from a GitHub link, or pick a folder.
 
+## Connectors and sessions on a schedule
+
+**Connectors**, under Agents, give your agents other services: GitHub, Sentry, Linear, Slack and Supabase, each by
+its own official server, or a server of your own by its address or the command that starts it. Add one and SI adds it
+to Claude Code, Codex and Gemini CLI at once, each through its own command (`claude mcp add`, `codex mcp add`,
+`gemini mcp add`), so it is in each agent's own settings and works outside SI too. Each agent signs in once: Sign in
+runs the agent's own login, which opens the service's page in your browser. Gemini CLI has none, so SI starts it in a
+session and types `/mcp auth` for you. Gmail, Google Calendar and Drive come through your Claude account, for Claude
+Code only.
+
+**A session on a schedule** is made where every session is: New session, then **When: On a schedule**. It runs once a
+day on the days you pick, or every few hours, and each run is a normal session you can open and answer. Scheduled ones
+are listed above your sessions; each has a page to change it, pause it, run it now or delete it, with its runs. They
+run from your system's timers, so SI needn't be open: if the laptop was asleep or off at the time, the run happens
+when it wakes, until a time you set, and otherwise the day is skipped and the page says so.
+
+**The morning briefing** comes with SI, off until you turn it on: each weekday at 08:30 SI reads your sessions, new
+Sentry errors, failed CI and reviews waiting on you, today's calendar and the mail that needs a reply, and messages
+you in its chat, what needs you first, one line per thing, with a button to open, review or fix each. A desktop
+notification says it's ready, and clicking it opens the briefing. The briefing only reads: anything else is refused
+without a question, and it says what it couldn't check. Reply, and SI knows which briefing you mean.
+
 ## Memory
 
 <table>
@@ -291,6 +313,7 @@ si notify 'Deploy finished'                      # SI says it on screen
 si remember --project myapp 'The tests need --release'   # keep a note; without --project it's about you
 si recall myapp [words]                          # your notes and the project's, filtered by the words
 si forget --project myapp 2                      # drop a note, by its number or its words
+si run morning-briefing --now                    # run a session on a schedule now; its timer runs it otherwise
 ```
 
 `si status` lists the sessions that need you first. From the example on this page:
@@ -306,8 +329,8 @@ Write tests for the date helpers  Done            Claude Code  orbit         ror
 
 `si start` takes `claude`, `codex` or `shell`, and a project's name or a path; it works in the project folder
 unless you add `--worktree`, and prints the new session's id. An id can also be a session's title. The session
-commands need SI to be open; `remember`, `recall` and `forget` work on the files, so they don't. Add `--json` for the
-raw answer.
+commands need SI to be open; `remember`, `recall` and `forget` work on the files, so they don't, and `si run`
+starts its session through SI when SI is open and straight in tmux when it isn't. Add `--json` for the raw answer.
 
 ## How it works
 
@@ -345,7 +368,9 @@ flowchart LR
   `git clone` of it, with the credentials git already has.
 - The agents do what they always do: Claude Code, Codex and Gemini talk to their own services.
 - Where SI keeps things: sessions in `~/.agents/si/sessions.json`, SI's workspace in `~/.agents/si/main`, its notes
-  in `~/.agents/si/memory`, pasted screenshots in `~/.agents/si/pastes`, the shared instructions and skills in
+  in `~/.agents/si/memory`, pasted screenshots in `~/.agents/si/pastes`, sessions on a schedule and their runs in
+  `~/.agents/si/automations` with a timer each in `~/.config/systemd/user` (`si-auto-<name>`), the connector list in
+  `~/.agents/connectors.json`, the shared instructions and skills in
   `~/.agents`, and settings in the app's local storage. The trash is the standard `~/.local/share/Trash`.
 
 ## Built with

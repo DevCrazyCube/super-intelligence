@@ -10,9 +10,14 @@
 | `ui/mascot.js` | SI, the mascot, drawn with three.js; `ui/buddy.html` is the page for its desktop window, `ui/spot.html` its launcher card |
 | `ui/paint.js` | The marbled paint in SI's box and a session's reply box: a small WebGL2 fluid simulation |
 | `ui/motion.js` | GSAP motion helpers |
+| `ui/auto.js`, `ui/auto.css` | Connectors, sessions on a schedule and the morning briefing in SI's chat; `app.js` calls in at a few marked places |
 | `ui/vendor/` | GSAP, three.js, xterm.js and the Figtree and JetBrains Mono fonts, each with its license |
 | `app/main.js` | The Electron main process: files, git, trash, tmux, transcripts, SI's control socket, the desktop window, Hyprland |
 | `app/preload.js` | The `window.si` bridge between the page and the main process |
+| `app/connectors.js` | The connector list in `~/.agents/connectors.json`, written into each agent's settings with its own `mcp` command |
+| `app/automations.js` | Sessions on a schedule in `~/.agents/si/automations`, and their systemd user timers |
+| `app/autohost.js` | Builds both with the real system plugged in, and answers the page for them |
+| `app/sirun.py` | `si run <name>`: one run of a session on a schedule, with SI open or closed (standard library only) |
 | `app/ptyhost.py` | The terminal helper (standard library only) |
 | `app/sictl.py` | The `si status`, `si send` and other commands, and `si remember`, `recall` and `forget`, which work on SI's notes without the app (standard library only) |
 | `app/ui/` | Made from `ui/` by `scripts/build.py`; not in the repository, don't edit it |
@@ -96,3 +101,24 @@ SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/mention.js
 `!`. The stand-ins write what reached their input to the conversation, so it reads there what really arrived. It
 prints `SI_TEST> {...}` with every check, and `fail` lists the ones that didn't pass. `SI_SHOTS_OUT` keeps its
 pictures out of `docs/`.
+
+```sh
+node scripts/shots/auto_unit.mjs                  # connectors.js and automations.js, no Electron
+python3 -I scripts/shots/auto_check.py            # si run, with SI closed and with a stand-in SI
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/auto.js
+```
+
+Connectors and scheduled sessions change other programs' settings and the system's timers, so their checks never
+reach the real ones. The agents' CLIs, `systemctl` and `notify-send` are the stand-ins in `clis.py`: `mcp add`,
+`remove` and `login` change made-up config files under the throwaway home the way the real commands would, and every
+call is a line in `$SI_CALLS`. `auto_unit.mjs` runs the two modules in a throwaway home with systemd as a function
+that writes down what it's asked. `auto_check.py` runs `si run` in an empty environment with a tmux server of its own,
+first with SI closed (the session goes straight into tmux under a lock, and the desktop is told through the stand-in
+`notify-send`), then with a small stand-in for SI's socket; it covers which run is due, the catch-up window, a day
+skipped because the laptop slept, one run per slot, and what the briefing may do. `auto.js` drives SI itself: adding,
+signing in to and removing connectors, a session scheduled from New session, changing, pausing and deleting it, and the
+morning briefing run for real by Run now, through `si run`, to SI's chat, its buttons and a reply.
+
+In a test run (`SI_SHOT`) SI schedules only through `SI_SYSTEMCTL` into `SI_UNIT_DIR`, keeps notifications in
+`SI_NOTIFY_LOG` instead of showing them, and opens no browser; `take.sh` sets all three. `SI_RUN_SETTLE` and
+`SI_RUN_WAIT` shorten how long `si run` waits for a briefing, and `SI_NOW` sets the time it thinks it is.

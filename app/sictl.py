@@ -13,6 +13,8 @@
   si recall [<project>] [words]     your notes, and a project's, filtered by the words
   si forget [--project <name>] <words or number>              drop a note
 
+  si run <automation> [--now]       one run of a session on a schedule; its systemd timer calls this
+
 An id can be a session's id, its tmux name or its title. Add --json for the raw answer.
 Notes live in ~/.agents/si/memory, one file for you and one per project. They're plain files, so remember, recall
 and forget work whether SI is open or not, and SI shows a change as soon as it's made.
@@ -297,6 +299,14 @@ def notes_of_text(text):
     return [l for l in text.split('\n') if NOTE.match(l)]
 
 
+def sirun():
+    """si run lives in sirun.py beside this file. python3 -I leaves this folder off the import path, so load it by name."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('sirun', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sirun.py'))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+
+
 def main(argv):
     raw = '--json' in argv
     argv = [a for a in argv if a != '--json']
@@ -307,6 +317,8 @@ def main(argv):
     need = lambda n, what: rest[n] if len(rest) > n else sys.exit(f'si {cmd}: give {what}. See si --help.')
     if cmd in ('remember', 'recall', 'forget'):
         return {'remember': remember, 'recall': recall, 'forget': forget}[cmd](rest, raw)
+    if cmd == 'run':
+        return sirun().main(rest)
     if cmd == 'status':
         req = {'cmd': 'status'}
     elif cmd == 'peek':

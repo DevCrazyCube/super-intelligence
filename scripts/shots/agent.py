@@ -4,6 +4,7 @@
     agent.py idle <name> [args]   waits, and echoes what SI types into it. Like a busy agent it queues each message
                                   and takes it in a few seconds later, writing it to the conversation's transcript
                                   the way Claude Code (a queued_command) or Codex (a user message) does
+                                  A Claude Code whose first message asks for the morning briefing writes one
     agent.py menu <spec.json>     draws a permission menu: arrow keys move, Enter picks; a yes carries on with the
                                   turns in the spec's "then", added to the conversation a moment apart
 """
@@ -42,9 +43,58 @@ def take_in(name, path, text):
     with open(path, 'a') as f: f.write(json.dumps(row) + '\n')
     print(f'> {text}', flush=True)
 
+def status():
+    """The sessions, from SI's control socket, as si status gives them to the real agent. None when SI isn't running."""
+    import socket
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(10)
+    try:
+        s.connect(os.environ.get('SI_CTL', '')); s.sendall(b'{"cmd":"status"}\n'); buf = b''
+        while True:
+            d = s.recv(65536)
+            if not d: break
+            buf += d
+        return json.loads(buf.decode()).get('sessions')
+    except (OSError, ValueError):
+        return None
+    finally:
+        s.close()
+
+def briefing(path, prompt):
+    """A morning briefing the way SI's agent writes one: it reads the sessions with si status (and, here, makes up what
+    Sentry, GitHub and the calendar said), then answers with a tag at the end of each line there's something to do about."""
+    sid, n = os.path.basename(path)[:-6], [0]
+    def row(kind, content):
+        n[0] += 1
+        return {'type': kind, 'uuid': f'{sid[:8]}-b{n[0]}', 'sessionId': sid, 'cwd': os.getcwd(), 'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime()), 'message': {'role': kind, 'content': content}}
+    def put(*rows):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'a') as f:
+            for r in rows: f.write(json.dumps(r) + '\n')
+    def tool(i, name, inp, result):
+        put(row('assistant', [{'type': 'tool_use', 'id': f'toolu_b{i}', 'name': name, 'input': inp}]), row('user', [{'type': 'tool_result', 'tool_use_id': f'toolu_b{i}', 'content': result}]))
+        time.sleep(0.4)
+    put(row('user', prompt)); time.sleep(0.6)
+    st = [x for x in (status() or []) if x.get('title') != 'Morning briefing']
+    tool(1, 'Bash', {'command': 'si status', 'description': 'See every session'}, f'{len(st)} sessions')
+    tool(2, 'mcp__sentry__search_issues', {'query': 'is:unresolved firstSeen:-24h'}, '1 new issue')
+    tool(3, 'mcp__github__list_workflow_runs', {'branch': 'main', 'status': 'failure'}, '1 failed run')
+    tool(4, 'mcp__claude_ai_Google_Calendar__list_events', {'timeMin': 'today'}, '2 events')
+    need = [x for x in st if x.get('waiting')]
+    out = ['Morning. One thing needs you first:' if len(need) == 1 else 'Morning. Here is what needs you first:']
+    out += [f"**{x['title']}** in {x['project']} is waiting on you: {x['waiting'][0].lower() + x['waiting'][1:]}. [open: {x['id']}]" for x in need]
+    out += [f"**{x['title']}** is ready for you to review. [review: {x['id']}]" for x in st if x.get('state') == 'Ready to review']
+    out += ['New overnight in pixel-garden: `TypeError: seed is undefined`, 41 events from 12 users. [fix: pixel-garden | Fix the TypeError: seed is undefined that Sentry reports in the garden generator]',
+            'CI failed on main in orbit: two date helper tests. [fix: orbit | Fix the two failing date helper tests on main]',
+            'Today: design review at 10:00, and the dentist at 14:30.',
+            "I couldn't read your mail: Gmail isn't connected for Claude Code."]
+    put(row('assistant', [{'type': 'text', 'text': '\n'.join(out)}]))
+    print('\n'.join(out), flush=True)
+
 def idle(name, args=()):
     print(f'{name} (stand-in for the README pictures)\n', flush=True)
     path = transcript(name, list(args))
+    if name == 'claude' and path and args and 'morning briefing' in args[0].lower():
+        threading.Thread(target=briefing, args=(path, args[0]), daemon=True).start()
     for line in sys.stdin:
         text = line.rstrip('\n')
         if not path: print(f'> {text.strip()}', flush=True); continue

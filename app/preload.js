@@ -48,6 +48,16 @@ contextBridge.exposeInMainWorld('si', {
   },
   transcript: (agent, cwd, since, sid, have, file) => inv('transcript', agent, cwd, since, sid, have, file),
   sessions: { load: () => inv('sessions:load'), save: list => inv('sessions:save', list) },
+  // connectors every agent gets, and sessions on a schedule (app/autohost.js)
+  conn: {
+    list: () => inv('conn:list'), add: (spec, agents) => inv('conn:add', spec, agents), set: (n, ag, on) => inv('conn:set', n, ag, on), remove: n => inv('conn:remove', n),
+    signIn: (n, ag) => inv('conn:signin', n, ag), cancel: (n, ag) => inv('conn:cancel', n, ag), geminiSigned: n => inv('conn:gemini', n), open: url => inv('conn:open', url),
+    onSignIn: cb => ipcRenderer.on('conn:signin', (_e, ev) => cb(ev)),
+  },
+  auto: {
+    list: () => inv('auto:list'), save: o => inv('auto:save', o), on: (n, on) => inv('auto:on', n, on), remove: n => inv('auto:delete', n), run: n => inv('auto:run', n), done: (n, slot) => inv('auto:done', n, slot),
+    onChange: cb => ipcRenderer.on('auto:changed', () => cb()), onOpen: cb => ipcRenderer.on('auto:open', (_e, k) => cb(k)), onNotified: cb => ipcRenderer.on('auto:notified', (_e, n) => cb(n)),
+  },
   // SI, the main agent: its workspace, and the control socket it (and sictl) talk to
   mainPrep: sid => inv('main:prep', sid),
   onCtl: cb => ipcRenderer.on('ctl:req', async (_e, id, q) => { let r; try { r = await cb(q) } catch (e) { r = { error: String(e && e.message || e) } } ipcRenderer.send('ctl:res', id, r === undefined ? { ok: true } : r) }),

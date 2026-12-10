@@ -1,0 +1,83 @@
+/* connectors and sessions on a schedule (ui/auto.js) */
+.auat[hidden],#aufs[hidden],#auuf[hidden],#nsw[hidden]{display:none}
+
+/* the sidebar: Scheduled, above Sessions */
+#sched{flex:none}
+.sgrp{position:relative;display:grid;gap:2px;padding:0 8px}
+.sgrp .nr .ra{margin-left:auto;font-size:12.5px;font-weight:500;color:var(--ink3);font-variant-numeric:tabular-nums}
+.sgrp .nr .alive{margin-left:auto}
+
+/* a scheduled session's page */
+.ph .acts .auon{display:inline-flex;align-items:center;gap:2px;margin-left:6px}
+.auon .ra{font-variant-numeric:tabular-nums}
+.auprompt{display:block;width:100%;field-sizing:content;min-height:96px;max-height:60vh;border:1px solid var(--line);border-radius:var(--r2);background:var(--surf);padding:14px 16px;font:500 13.5px/1.6 var(--mono);color:var(--ink);resize:vertical;transition:border-color .25s var(--ease),box-shadow .3s var(--ease)}
+.auprompt:focus{outline:0;border-color:color-mix(in srgb,var(--acc) 65%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
+.aurow{display:flex;align-items:center;gap:16px;margin-top:10px}
+.aurow .hint{flex:1;max-width:62ch}
+.aurow .btn{margin-left:auto}
+.aurun{display:grid;grid-template-columns:150px minmax(0,1fr) auto;align-items:center;gap:4px 14px;min-height:56px;padding:10px 16px;border-top:1px solid var(--line)}
+.box>.aurun:first-child{border-top:0}
+.aurun .d{font-weight:600}
+.aurun .d small{display:block;font-weight:500;color:var(--ink3);font-size:12.5px;font-variant-numeric:tabular-nums}
+.aurun .st{display:flex;align-items:center;gap:8px;min-width:0;color:var(--ink2)}
+.aurun .st>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aurun .st .ic{width:16px;height:16px;color:var(--ink3)}
+.aurun .st.ok .ic{color:var(--acc)}
+.btn.gh.dan .ic{width:16px;height:16px}
+
+/* when it runs: how often, the time, the days */
+.ausch{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ausch select{width:auto!important;min-width:170px;height:38px;padding:0 12px!important}
+.fld input.autime{width:84px;height:38px;padding:0 12px;text-align:center;font-variant-numeric:tabular-nums}
+.fld>input.autime{justify-self:start}
+.auwhen>.seg>button{flex:1}
+.audays{display:inline-flex;gap:2px;padding:2px;background:var(--sunk);border:1px solid var(--line);border-radius:var(--r)}
+.audays button{width:30px;height:30px;border:1px solid transparent;border-radius:6px;background:none;color:var(--ink3);font-size:13px;font-weight:600;transition:background-color .25s var(--ease),color .25s var(--ease)}
+.audays button:hover{color:var(--ink)}
+.audays button[aria-pressed=true]{background:var(--surf);border-color:var(--line);color:var(--ink);box-shadow:var(--sh)}
+#aufs{display:grid;gap:8px;margin-top:2px}
+
+/* connectors: one row per service, one column per agent */
+.cnt{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:8px;background:var(--bc);color:var(--bf);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 12%,transparent);font-size:13px;font-weight:700;letter-spacing:-.02em}
+.cnt.cn-own,.cnt.cn-si{background:var(--sunk);color:var(--ink2);border:1px solid var(--line)}
+.cnt .ic{width:17px;height:17px}
+.ct{--cols:30px minmax(0,1fr) repeat(3,88px) 32px}
+.ch,.cr{display:grid;grid-template-columns:var(--cols);align-items:center;gap:0 12px;padding:10px 12px 10px 16px;border-top:1px solid var(--line)}
+.ch{border-top:0;min-height:40px;padding-block:8px;font-size:13px;color:var(--ink3)}
+.ch .cnh{grid-column:1/3}
+.ch .ag{justify-self:center;display:inline-flex;align-items:center;gap:6px}
+.ch .ag .lg{width:14px;height:14px}
+.cr{min-height:60px}
+.cell{justify-self:center;display:flex;align-items:center;gap:6px;min-height:32px}
+.cnl{display:none}
+.cnna{color:var(--ink3);opacity:.6}
+.cr>.ib .ic{width:16px;height:16px}
+.box .row>.ra .lg{width:16px;height:16px}
+.row.aunote{min-height:0;align-items:center;gap:16px}
+.row.aunote .hint{flex:1}
+.aufoot{margin:28px 0 0;max-width:72ch;line-height:1.55}
+.aufoot code{font-size:12.5px}
+.dlg .chk{min-height:32px;font-weight:600}
+.dlg .chk .lg{width:16px;height:16px}
+.dlg h2 .cnt{width:28px;height:28px}
+.dlg>p.cnh2{margin-top:10px}
+#cnsp .alive{display:inline-block;vertical-align:-1px;margin-right:6px}
+@media (max-width:640px){
+  .ct{--cols:30px minmax(0,1fr) 32px}
+  .ch{display:none}
+  .cr{grid-template-columns:30px minmax(0,1fr) 32px;row-gap:8px}
+  .cr>.cell{grid-column:2/3;justify-self:start;grid-row:auto}
+  .cr>.ib{grid-row:1;grid-column:3}
+  .cnl{display:block}
+  .aurun{grid-template-columns:minmax(0,1fr) auto}
+  .aurun .st{grid-column:1/-1;grid-row:2}
+}
+
+/* the morning briefing: SI's message, one line per thing, and the thing to do about it at the end of the line */
+.brief{display:grid;gap:6px}
+.bday{justify-self:center;color:var(--ink3);font-size:13px;font-variant-numeric:tabular-nums;margin-bottom:4px}
+.brief .ma>p{margin:0 0 6px}
+.brief .bl{display:flex;align-items:center;gap:14px;padding:3px 0}
+.brief .bl p{flex:1;margin:0}
+.brief .bl .btn{flex:none}
+.brief>.lk{justify-self:start;margin-left:-10px}

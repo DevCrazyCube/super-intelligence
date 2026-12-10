@@ -1165,6 +1165,8 @@ function ctlServer() {
   app.on('will-quit', () => { try { srv.close(); fs.unlinkSync(CTL) } catch {} });
 }
 if (!process.env.SI_SHOT || process.env.SI_CTL_SOCK) app.whenReady().then(ctlServer);
+// connectors and scheduled sessions: app/autohost.js
+require('./autohost')({ HOME, run, which, spawn, tenv, getWin: () => win });
 
 /* SI on the desktop: a small window that stays where you put it (drag it anywhere); only its eyes follow the cursor.
    Click it and it flies to the middle of the screen, where a launcher-style popup opens with SI's chat box, and a way

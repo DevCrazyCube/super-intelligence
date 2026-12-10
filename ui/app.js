@@ -59,6 +59,7 @@ const R=()=>{const h=location.hash.slice(1)||'home';
   if(h==='skills')return {v:'skills',tab:'agents'};
   if(h==='memory')return {v:'memory',tab:'agents'};
   if(h==='projects')return {v:'files',tab:'files'};
+  const ar=autoRoute(h);if(ar)return ar;
   if(TABS.some(t=>t[0]===h))return {v:h,tab:h};
   return {v:'home',tab:'home'}};
 const go=h=>{document.body.classList.remove('nav');if(location.hash.slice(1)===h)view();else location.hash=h};
@@ -86,7 +87,7 @@ function side(){const r=R(),nn=S.filter(needs).length;
   if(seen.size)$('#slist').querySelectorAll('a.nr').forEach(a=>{if(!seen.has(a.getAttribute('href')))M.slideIn(a.parentNode)})}
   M.ind($('#nav'));M.ind($('#slist'));
   $('#sfoot').innerHTML=`<button class="nr" data-a="settings">${ic('tune')}Settings</button>`+(APP?`<p>SI ${esc(APP.version)} on ${esc(APP.host||'this machine')}</p>`:`<div class="use">${logo('claude')}<span>Claude</span><span class="num">62%</span><div class="bar"><i style="width:62%"></i></div></div><div class="use">${logo('codex')}<span>Codex</span><span class="num">41%</span><div class="bar"><i style="width:41%"></i></div></div><p>Of each 5-hour limit, sample numbers. The sessions are scripted; the folders are yours.</p>`);
-  $('#ttl').textContent=r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='file'?r.f.rel:r.v==='skills'?'Skills':r.v==='memory'?'Memory':TABS.find(t=>t[0]===r.tab)[1]}
+  $('#ttl').textContent=r.title||(r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='file'?r.f.rel:r.v==='skills'?'Skills':r.v==='memory'?'Memory':TABS.find(t=>t[0]===r.tab)[1]);schedPaint(r)}
 
 const hdr=o=>`${o.back?`<a class="back" href="#${o.back[0]}">${ic('back')}${o.back[1]}</a>`:''}<header class="ph"><div><h1>${o.t}</h1>${o.sub?`<p class="sub">${o.sub}</p>`:''}</div>${o.act?`<div class="acts">${o.act}</div>`:''}</header>`;
 const ING={Recalled:'Recalling',Remembered:'Remembering',Forgot:'Forgetting',Read:'Reading',Edit:'Editing',Create:'Creating',Search:'Searching',Ran:'Running',Write:'Writing',Bash:'Running',Grep:'Searching',Glob:'Searching'};
@@ -183,7 +184,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function mainAsk(q,att){q=(q||'').trim();const own=!att;att=att||MAIN.att;if(!q&&!att.length)return;if(MAIN.wait){toast('SI is still answering. Stop it, or wait a moment.');return}
   const box=$('#mq');if(box&&own){box.value='';st.mq='';size(box,240);mnPaint(box)}
   // mentions spelled out with the sessions' current titles; nothing that reaches Claude Code starts with # / @ or !
-  const qx=q?mnExpand(q,own?'mq':''):'',refs=refsOf(att),full=mnSafe(qx?[qx,refs].filter(Boolean).join(' '):'Attached: '+refs);
+  const qx=q?mnExpand(q,own?'mq':''):'',refs=refsOf(att),full=briefWrap(mnSafe(qx?[qx,refs].filter(Boolean).join(' '):'Attached: '+refs));
   const img=att.filter(a=>a.img).map(srcOf);MAIN.msgs=[...MAIN.msgs,{...Um(qx),img}];MAIN.pimg=img;if(own){MAIN.att=[];paintAtt(MAIN)}
   MAIN.wait=true;MAIN.pq=full;MAIN.shown=true;paintMain();
   if(APP)return mainReal(full);
@@ -265,7 +266,7 @@ APP&&APP.onCtl&&APP.onCtl(async q=>{try{switch(q.cmd){
     p=p||ensureProject(ROOT);const id=await startSession({ag,pid:p.id,q:q.task||'',wt:!!q.worktree&&!!p.br,cwd,quiet:true});return id?{id,title:SS[id].t,project:p.n}:{error:'The session did not start.'}}
   case 'open':{const s=findS(q.id);if(!s)return {error:`No session matches ${q.id}.`};go('session-'+s.id);return {ok:true,title:s.t}}
   case 'notify':toast(q.text||'');window.SIM?.say(q.text||'');return {ok:true}
-  default:return {error:`Unknown command ${q.cmd}.`}}}catch(e){return {error:String(e&&e.message||e)}}});
+  default:return autoCtl(q)}}catch(e){return {error:String(e&&e.message||e)}}});
 
 
 /* projects: the file manager */
@@ -288,6 +289,7 @@ V.agents=()=>{const cl=SK.filter(x=>x.cl).length,cx=SK.filter(x=>x.cx).length,mi
   const linkBtn=(k,on)=>on?'<span class="ra">Linked</span>':`<button class="btn" data-a="link" data-v="${k}">Link missing skills</button>`;
   return `<div class="page">${hdr({t:'Agents',sub:'~/.agents holds the instructions, skills and settings every agent reads. Each tool links to it, so one change reaches all of them.'})}
 <section class="sec first"><div class="sh"><h2>Tools</h2></div><div class="box">${toolRow('cl','claude','Claude Code',clState,st.tools.claude?linkBtn('cl',LK.cl||!miss('cl')):'')}${toolRow('cx','codex','Codex',cxState,st.tools.codex?linkBtn('cx',LK.cx||!miss('cx')):'')}${toolRow('gm','gemini','Gemini CLI',st.tools.gemini?'Installed. Gemini reads GEMINI.md, which SI can point at AGENTS.md.':'Not installed','')}</div></section>
+${connSecH()}
 <section class="sec"><div class="sh"><h2>Skills</h2><button class="lk" data-a="addskill" style="margin-left:auto">${ic('plus')}Add skill</button></div><div class="box"><a class="row" href="#skills"><div class="rm"><b>${SK.length} skills</b><small>${SK.filter(x=>x.aws).length} are for AWS. Claude loads about ${tok('cl').toLocaleString('en')} tokens of their descriptions into every session.</small></div>${ic('chev','chev')}</a></div></section>
 <section class="sec"><div class="sh"><h2>Memory</h2></div><div class="box"><a class="row" href="#memory"><div class="rm"><b>${memLine()}</b><small>${memN()?`Kept in ${esc(MEM.dir)}. ${MEM.share?'Every agent reads them.':'Only SI reads them.'}`:'SI keeps what it learns about how you work and about each project.'}</small></div>${ic('chev','chev')}</a></div></section>
 <section class="sec"><div class="sh"><h2>Files</h2>${HUB.some(f=>f.sample)?'<span>Samples of what SI keeps here</span>':''}</div><div class="box">${FK.length?FK.map(f=>`<a class="row" href="#file-${f.k}">${fileIco(f.rel)}<div class="rm"><b class="mono">${esc(f.rel)}</b><small>${esc(f.d||'')}</small></div>${ic('chev','chev')}</a>`).join(''):`<div class="empty"><b>No hub files yet</b><p>Create AGENTS.md and every agent SI starts will read it.</p><p><button class="btn" data-a="mkhub">Create AGENTS.md</button></p></div>`}</div></section></div>`};
@@ -371,7 +373,7 @@ const sum=g=>{const run=g.find(m=>m.run);if(run)return `Running ${run.x}, ${run.
   if(c.Read)pr.push(`read ${n(c.Read,'file')}`);if(c.Search)pr.push(`searched ${c.Search>1?c.Search+' times':'once'}`);if(ed)pr.push(`edited ${n(ed,'file')}`);if(c.Ran)pr.push(`ran ${n(c.Ran,'command')}`);
   const other=Object.keys(c).filter(k=>!['Read','Search','Edit','Create','Ran',...MEMK].includes(k));if(other.length)pr.push(`used ${other.join(', ')}`);const t=pr.join(', ');return t.charAt(0).toUpperCase()+t.slice(1)};
 const stp=m=>`<div class="stp"><span class="v">${esc(m.k)}</span>${m.mem==='remember'||m.mem==='forget'?`<span class="nt">${esc(m.x)}</span>`:`<code>${esc(m.x)}</code>`}${m.d?`<span class="m">${esc(m.d)}</span>`:''}${m.o?`<pre>${esc(m.o)}</pre>`:''}</div>`;
-function msgH(s,m){if(m.r==='u'){const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>`<img src="${esc(u)}" alt="Image you sent" loading="lazy">`).join('')}</div>`:''}${mnShow(esc(x))}</div>`}
+function msgH(s,m){if(m.r==='b')return briefH(m);if(m.r==='u'){const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>`<img src="${esc(u)}" alt="Image you sent" loading="lazy">`).join('')}</div>`:''}${mnShow(esc(x))}</div>`}
   if(m.r==='a')return `<div class="ma${m.live?' live':''}">${md(m.x)}${m.live?'<span class="caret"></span>':''}</div>`;
   if(m.r==='p')return m.done?`<div class="done">${ic('check')}<span>${DONE[m.done]} <code>${esc(m.x)}</code></span></div>`:`<div class="ask"><h3><span class="dot nd"></span>Allow ${AG[s.ag].n} to run this command?</h3><pre class="cmd">${esc(m.x)}</pre>${m.why?`<p>${esc(m.why)}</p>`:''}<div class="acts"><button class="btn pri" data-a="perm" data-v="allow">Allow</button><button class="btn" data-a="perm" data-v="always">Always allow in ${esc(PJ[s.p].n)}</button><button class="btn gh" data-a="perm" data-v="deny">Deny</button></div></div>`;
   if(m.r==='q')return `<div class="ma">${md(m.x)}</div>${m.done?'':`<div class="opts">${m.o.map((o,i)=>`<button class="btn" data-a="ans" data-v="${i}">${esc(o)}</button>`).join('')}</div>`}`;
@@ -547,7 +549,7 @@ async function pollTranscript(s){if(!s.real||s.ag==='shell'||s.polling)return;s.
   else s.tx.push(...r.msgs);
   s.tf=r.file;s.tn=r.total;s.msgs=s.tx;if(s.pend?.length)settlePend(s);
   if(s.main&&s.pq){if(s.tx.slice(-30).some(m=>m.r==='u'&&m.x.trim()===s.pq))s.pq=null;else s.msgs=[...s.tx,{...Um(s.pq),img:s.pimg||[]}]}
-  if(s.tab==='chat')paintSession(s);if(s.main&&R().v==='home')paintMain();if(s.main)spotPush()}finally{s.polling=0}}
+  if(s.main)s.msgs=briefMerge(s.msgs);if(s.tab==='chat')paintSession(s);if(s.main&&R().v==='home')paintMain();if(s.main)spotPush()}finally{s.polling=0}}
 setInterval(()=>{for(const s of shown())if(s.real&&s.tab==='chat'&&s.st!=='done')pollTranscript(s)},1500);
 /* messages waiting to be taken in. Claude Code and Codex queue what you type while they work, and only write it to the
    transcript once they take it; until then it shows in the chat as queued. A message counts as taken in when the
@@ -666,7 +668,7 @@ function sdEnd(t){const d=SD;SD=null;if(!d||!d.on)return;d.g.remove();document.b
 
 /* starting sessions */
 function wsOpts(id){const p=PJ[id];return p&&p.br?`<label class="chk"><input type="checkbox" id="nswt" checked> Work in a new worktree</label><input type="text" id="nsb" value="agent/new-task" aria-label="Branch name" spellcheck="false"><p class="hint">Main stays untouched until you merge.</p>`:`<p class="hint">${esc(p?p.n:'This folder')} isn't a git repository, so the agent works in the folder directly.</p>`}
-function newH(id,ag,q,cwd){return `<div class="fld"><span class="lb">Agent</span><div class="seg ags" data-k="nsag" role="radiogroup" aria-label="Agent">${agentsAvail().map(k=>`<label><input type="radio" name="ag" value="${k}"${k===ag?' checked':''}><span>${logo(k)}${AG[k].s}</span></label>`).join('')}</div></div><div class="fld"><label class="lb" for="nsp">Project</label>${pickerH('nsp',id,'Project')}${cwd&&PJ[id]&&cwd!==PJ[id].path?`<p class="hint">Starts in <span class="mono">${esc(cwd)}</span></p>`:''}</div><div class="fld" id="nsw">${wsOpts(id)}</div><div class="fld"><label class="lb" for="nsq" id="nsl">${ag==='shell'?'First command':'First message'}</label><textarea id="nsq" rows="4" placeholder="${ag==='shell'?'For example git status':'What should it do?'}">${esc(q)}</textarea></div><div class="dact"><span class="kh" aria-hidden="true"><kbd>${MOD}</kbd><kbd>Enter</kbd> starts it</span><button type="button" class="btn gh" data-a="close">Cancel</button><button type="submit" class="btn pri">Start session</button></div>`}
+function newH(id,ag,q,cwd){return `<div class="fld"><span class="lb">Agent</span><div class="seg ags" data-k="nsag" role="radiogroup" aria-label="Agent">${agentsAvail().map(k=>`<label><input type="radio" name="ag" value="${k}"${k===ag?' checked':''}><span>${logo(k)}${AG[k].s}</span></label>`).join('')}</div></div><div class="fld"><label class="lb" for="nsp">Project</label>${pickerH('nsp',id,'Project')}${cwd&&PJ[id]&&cwd!==PJ[id].path?`<p class="hint">Starts in <span class="mono">${esc(cwd)}</span></p>`:''}</div><div class="fld" id="nsw">${wsOpts(id)}</div><div class="fld"><label class="lb" for="nsq" id="nsl">${ag==='shell'?'First command':'First message'}</label><textarea id="nsq" rows="4" placeholder="${ag==='shell'?'For example git status':'What should it do?'}">${esc(q)}</textarea></div>${auWhenH()}<div class="dact"><span class="kh" aria-hidden="true"><kbd>${MOD}</kbd><kbd>Enter</kbd> starts it</span><button type="button" class="btn gh" data-a="close">Cancel</button><button type="submit" class="btn pri">Start session</button></div>`}
 function resH(){return `<div class="fld"><input type="text" class="sans" id="rq" placeholder="Filter, or paste a session ID" aria-label="Filter sessions, or paste a session ID" autocomplete="off" spellcheck="false" value="${esc(st.rq)}" autofocus></div><div class="rlist" id="rlist" role="listbox" aria-label="Sessions">${resRows()}</div><div class="dact"><button type="button" class="btn gh" data-a="close">Cancel</button><button type="submit" class="btn pri" id="rgo"${st.rsel?'':' disabled'}>${st.rsel&&st.rsel[0]==='t'?'Attach':'Resume'}</button></div>`}
 function newSess(id,ag=st.lag||'claude',q='',cwd='',mode='new'){id=id||R().s?.p||st.lp||P[0]?.id;st.ncwd=cwd;st.nst=mode;st.rsel=null;st.rq='';st.nsa=[id,ag,q,cwd];
   openModal(`<form class="dlg glow" id="nsf" aria-label="Start or resume a session">${dhd(mode==='resume'?'Resume a session':'New session','nsh')}<div class="seg dtabs" data-k="nst" role="tablist" aria-label="New or existing session"><button type="button" role="tab" class="${mode==='new'?'on':''}" aria-selected="${mode==='new'}" data-a="nstab" data-v="new">${ic('new')}New</button><button type="button" role="tab" class="${mode==='resume'?'on':''}" aria-selected="${mode==='resume'}" data-a="nstab" data-v="resume">${ic('history')}Resume</button></div><div id="nsbody">${mode==='resume'?resH():newH(id,ag,q,cwd)}</div></form>`);
@@ -714,18 +716,18 @@ const slug=q=>q.toLowerCase().replace(/[^a-z0-9\s-]/g,'').trim().split(/\s+/).sl
 const ttl=q=>{const w=q.replace(/[.?!\n].*$/s,'').split(/\s+/),t=w.slice(0,6).join(' ');return t.charAt(0).toUpperCase()+t.slice(1)+(w.length>6?'…':'')};
 async function startSession(o){const p=PJ[o.pid]||ensureProject(ROOT),id=(APP?'r':'n')+Date.now().toString(36)+(++st.nid),q=(o.q||'').trim(),ag=o.ag;
   const br=o.wt?(o.br||'agent/'+slug(q)):p.br,wt=o.wt?`~/.agents/worktrees/${p.id}-${br.split('/').pop()}`:null;
-  const s=mk({id,ag,p:p.id,t:q?ttl(q):ag==='shell'?`Terminal in ${(o.cwd||p.path).split('/').pop()||'Home'}`:`${AG[ag].s} in ${p.n}`,br,wt,cwd:o.cwd&&o.cwd!==p.path?o.cwd:'',tmux:'si-'+id.slice(-6),st:'run',created:Date.now(),tab:ag==='shell'?'term':'chat'});
+  const s=mk({id,ag,p:p.id,t:o.t?o.t:q?ttl(q):ag==='shell'?`Terminal in ${(o.cwd||p.path).split('/').pop()||'Home'}`:`${AG[ag].s} in ${p.n}`,br,wt,cwd:o.cwd&&o.cwd!==p.path?o.cwd:'',tmux:'si-'+id.slice(-6),st:'run',created:Date.now(),tab:ag==='shell'?'term':'chat'});
   if(APP){s.real=1;s.cwdAbs=absOf(o.cwd||p.path);
     if(o.wt){const r=await APP.worktree(absOf(p.path),br,absOf(wt));if(r.error){toast(r.error);return}s.cwdAbs=r.path;s.cwd=wt}
     S.unshift(s);SS[id]=s;if(o.quiet)paint();else{closeModal();go('session-'+id)}
-    if(ag==='claude'&&self.crypto?.randomUUID)s.sid=crypto.randomUUID();
-    const args=ag==='shell'?[]:[AG[ag].cmd,...(s.sid?['--session-id',s.sid]:[]),...(q?[q]:[])];
-    if(await spawnReal(s,args)){if(ag==='shell'&&q){if(inTmux(s))APP.tmux.send(s.tmux,q);else setTimeout(()=>APP.pty.write(id,q+'\r'),400)}if(!o.quiet)toast('Session started');saveSessions();return id}return}
+    if(ag==='claude'&&self.crypto?.randomUUID)s.sid=o.sid||crypto.randomUUID();
+    const args=o.args||(ag==='shell'?[]:[AG[ag].cmd,...(s.sid?['--session-id',s.sid]:[]),...(q?[q]:[])]);
+    if(await spawnReal(s,args)){if(ag==='shell'&&q&&!o.args){if(inTmux(s))APP.tmux.send(s.tmux,q);else setTimeout(()=>APP.pty.write(id,q+'\r'),400)}if(!o.quiet)toast('Session started');saveSessions();return id}return}
   S.unshift(s);SS[id]=s;p.ago=0;if(o.quiet)paint();else{closeModal();go('session-'+id);toast('Session started')}
   if(ag==='shell'){s.term=[['dim',`New shell in ${s.wt||s.cwd||p.path}`]];if(q)shellCmd(s,q);return id}
   if(q){s.msgs.push(Um(q));run(s,[Tm('Read',p.amd||'README.md',p.amd?'38 lines':'52 lines'),Tm('Search','project files','24 files'),A(`I've read ${p.amd?`the project's ${p.amd}`:"the README; there's no AGENTS.md here yet"} and looked around ${p.n}. My plan:\n- find the code this touches\n- make the change${s.wt?` on \`${s.br}\``:''}\n- run the checks before calling it done\nShall I go ahead?`)],'reply')}
   else{s.st='reply';s.since=Date.now();s.msgs.push(A(`Ready in ${p.n}${s.wt?` on \`${s.br}\``:''}. What should I work on?`));paint()}return id}
-function createSess(){if(st.nst==='resume'){if(!st.rsel)return toast('Pick a session to resume first.');return resumeSess(pickRes())}const ag=$('input[name=ag]:checked').value,id=$('#nsp').value,wt=!!$('#nswt')?.checked,br=$('#nsb')?.value.trim()||'agent/new-task',q=$('#nsq').value.trim();
+function createSess(){if(st.nst==='resume'){if(!st.rsel)return toast('Pick a session to resume first.');return resumeSess(pickRes())}if(auCreate())return;const ag=$('input[name=ag]:checked').value,id=$('#nsp').value,wt=!!$('#nswt')?.checked,br=$('#nsb')?.value.trim()||'agent/new-task',q=$('#nsq').value.trim();
   startSession({ag,pid:id,wt,br,q,cwd:st.ncwd&&st.ncwd!==PJ[id].path&&st.ncwd.startsWith(PJ[id].path)?st.ncwd:''})}
 
 /* picker: a searchable popover for choosing a project, in place of a native select */
@@ -1015,4 +1017,4 @@ addEventListener('hashchange',()=>{document.body.classList.remove('nav');view()}
     for(const o of DEMO_SESSIONS(T0)){const s=mk(o);if(o.tab)s.tab=o.tab;S.push(s);SS[s.id]=s}
     const s2=SS.s2;s2.iv=setInterval(()=>{const m=s2.msgs.find(x=>x.run);if(!m){clearInterval(s2.iv);return}s2.prog=Math.min(58,s2.prog+3);m.d=`${s2.prog} of 58 tests`;
       if(s2.prog>=58){m.run=false;m.d='58 passed';clearInterval(s2.iv);run(s2,[A('All 58 tests pass. Before I call it done I want to time a dry run against the database, which needs network access.'),PERM2],'review')}else{if(R().s===s2)paintSession(s2)}},1800)}
-  MAIN.p=ensureProject(ROOT).id;st.lp=P[0]?.id||'';view()})();
+  autoBoot();MAIN.p=ensureProject(ROOT).id;st.lp=P[0]?.id||'';view()})();
