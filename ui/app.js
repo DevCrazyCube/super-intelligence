@@ -3,6 +3,17 @@
 const APP=window.si||null;
 // SI on a phone: the same page in the phone app, which reaches this computer's SI over SSH (see phone/)
 const PHONE=document.documentElement.classList.contains('phone');
+/* on the phone the top bar is the page's one header: in a session it carries the session's logo, name, state and menu
+   (topPaint), and its own header keeps only the tabs */
+if(PHONE){const t=document.getElementById('ttl'),w=document.createElement('div');w.className='tw';t.before(w);
+  w.innerHTML='<div class="tr"></div><small id="tsub" hidden></small>';w.firstChild.append(t);t.insertAdjacentHTML('afterend','<span id="tdot"></span>');
+  w.insertAdjacentHTML('beforebegin','<span id="tlogo" hidden></span>');w.insertAdjacentHTML('afterend',`<button type="button" class="ib" id="tmenu" data-a="menu" aria-label="More actions" aria-haspopup="menu" hidden>${ic('dots')}</button>`)}
+function topPaint(){if(!PHONE)return;const r=R(),s=r.v==='s'&&!r.g?r.s:null,sub=$('#tsub');
+  $('#tlogo').hidden=$('#tmenu').hidden=!s;$('#tlogo').innerHTML=s?logo(s.ag):'';$('#tdot').innerHTML=s?stDot(s):'';
+  // the session's agent, folder and branch, on one small line when it fits there
+  if(s){const p=PJ[s.p];sub.textContent=`${AG[s.ag].n} in ${s.cwd&&s.cwd!==p.path?s.cwd:p.n}${s.br?`, on ${s.br}`:''}`;sub.hidden=false;sub.hidden=sub.scrollWidth>sub.clientWidth+1||sub.textContent===s.t}else sub.hidden=true;
+  // a page that says where you are itself (a title, the path of a folder): the top bar doesn't say it again
+  document.body.classList.toggle('ownh',!s&&!!main.querySelector('.ph h1,#crumbs'))}
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -89,7 +100,7 @@ function side(){const r=R(),nn=S.filter(needs).length;
   if(seen.size)$('#slist').querySelectorAll('a.nr').forEach(a=>{if(!seen.has(a.getAttribute('href')))M.slideIn(a.parentNode)})}
   M.ind($('#nav'));M.ind($('#slist'));
   $('#sfoot').innerHTML=`<button class="nr" data-a="settings">${ic('tune')}Settings</button>`+(APP?`<p>SI ${esc(APP.version)} on ${esc(APP.host||'this machine')}</p>`:`<div class="use">${logo('claude')}<span>Claude</span><span class="num">62%</span><div class="bar"><i style="width:62%"></i></div></div><div class="use">${logo('codex')}<span>Codex</span><span class="num">41%</span><div class="bar"><i style="width:41%"></i></div></div><p>Of each 5-hour limit, sample numbers. The sessions are scripted; the folders are yours.</p>`);
-  $('#ttl').textContent=r.title||(r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='file'?r.f.rel:r.v==='skills'?'Skills':r.v==='memory'?'Memory':TABS.find(t=>t[0]===r.tab)[1]);schedPaint(r)}
+  $('#ttl').textContent=r.title||(r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='file'?r.f.rel:r.v==='skills'?'Skills':r.v==='memory'?'Memory':TABS.find(t=>t[0]===r.tab)[1]);schedPaint(r);topPaint()}
 
 const hdr=o=>`${o.back?`<a class="back" href="#${o.back[0]}">${ic('back')}${o.back[1]}</a>`:''}<header class="ph"><div><h1>${o.t}</h1>${o.sub?`<p class="sub">${o.sub}</p>`:''}</div>${o.act?`<div class="acts">${o.act}</div>`:''}</header>`;
 const ING={Recalled:'Recalling',Remembered:'Remembering',Forgot:'Forgetting',Read:'Reading',Edit:'Editing',Create:'Creating',Search:'Searching',Ran:'Running',Write:'Writing',Bash:'Running',Grep:'Searching',Glob:'Searching'};
@@ -456,7 +467,7 @@ function chgHTML(s){const f=s.files;if(s.real&&s.diffing)return '<div class="emp
 function setTab(s,still){if(s.ag==='shell'&&s.tab==='chat')s.tab='term';s._nc=0;termLeft();const sb=pq(s,'.sbody');if(!sb)return;sb.innerHTML=s.tab==='chat'?`<div class="log"><div class="col"></div></div>${comp(s)}`:s.tab==='term'?termHTML(s):'<div class="chg"></div>';
   if(s.real&&s.tab==='term')attachTerm(s);if(s.real&&s.tab==='changes')loadDiff(s);if(s.real&&s.tab==='chat')pollTranscript(s);
   paintSession(s);if(!still)M.fade(sb,.3);if(s.tab==='chat'){const l=sb.querySelector('.log');l.scrollTop=l.scrollHeight;size(sb.querySelector('.ci'))}else if(s.tab==='term'&&!s.real){const o=sb.querySelector('.tout');o.scrollTop=o.scrollHeight}}
-function paintSession(s){const pn=paneOf(s);if(!pn)return;const h=pn.querySelector('.shd');h.innerHTML=shd(s);M.segs(h);const q=c=>pn.querySelector(c);
+function paintSession(s){const pn=paneOf(s);if(!pn)return;const h=pn.querySelector('.shd');h.innerHTML=shd(s);M.segs(h);if(PHONE&&R().s===s)topPaint();const q=c=>pn.querySelector(c);
   if(s.tab==='chat'){const log=q('.log');if(!log)return;const nb=log.scrollHeight-log.scrollTop-log.clientHeight<90;const add=paintChat(q('.col'),s);if(add&&add.length&&s._nc)M.items(add.flatMap(e=>[...e.children]),{y:12,stagger:.07,max:6,d:.6});s._nc=1;if(nb)log.scrollTop=log.scrollHeight;
     const b=q('.comp .send');const busy=s.busy&&!s.real;b.dataset.a=busy?'stop':'send';b.innerHTML=ic(busy?'stop':'send');b.setAttribute('aria-label',busy?'Stop':'Send');
     const ab=q('.comp [data-a=auto]');if(ab)ab.textContent=s.auto?'Runs commands without asking':'Asks before running commands';

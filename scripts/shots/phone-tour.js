@@ -115,6 +115,36 @@ async function cdp(url) {
   await ev(`document.querySelector('#phs [data-a=phsub]').click()`); await w(300);
   await ev(`closeModal()`);
 
+  // the views at a small and a large phone's width: Home with SI's conversation behind it (all four links), SI's
+  // conversation, a session's chat, terminal and changes, and the pages with a header of their own
+  for (const [wd, ht] of [[360, 780], [412, 915]]) {
+    await c.send('Emulation.setDeviceMetricsOverride', { width: wd, height: ht, deviceScaleFactor: 3, mobile: true }); await w(300);
+    await ev(`MAIN.msgs=[{r:'u',x:'What needs me?'},{r:'a',x:'One session is waiting on you: **Fix the collision bug** wants to run \\\`cargo test --release physics\\\`. You can answer it from its chat.'}];MAIN.shown=false;location.hash='home';view()`); await w(900);
+    check(`${wd} px: SI's box keeps its suggestions on one line`, await ev(`(()=>{const c=document.querySelector('#mchips'),b=[...c.children].map(x=>x.getBoundingClientRect().top);return b.length>2&&Math.max(...b)-Math.min(...b)<2})()`));
+    const lk = await ev(`(()=>{const l=document.querySelector('.lunder'),b=[...l.children].map(x=>x.getBoundingClientRect());return {n:b.length,rows:new Set(b.map(r=>Math.round(r.top))).size,fits:b.every(r=>r.left>=0&&r.right<=innerWidth)}})()`);
+    check(`${wd} px: the four links under it sit in two even lines`, lk.n === 4 && lk.rows === 2 && lk.fits, lk);
+    await shot(`w${wd}-home`);
+    await ev(`MAIN.shown=true;view()`); await w(900); await shot(`w${wd}-si`);
+    const tab = async (t, k) => { await ev(`(()=>{const s=S.find(x=>x.t===${JSON.stringify(t)});location.hash='session-'+s.id;view();s.tab='${k}';setTab(s)})()`); await w(1200) };
+    await tab('Fix the collision bug', 'chat');
+    const hd = await ev(`(()=>{const p=document.querySelector('.pane.on .shd'),seg=p.querySelector('.seg');return {title:document.querySelector('#ttl').textContent,own:getComputedStyle(p.querySelector('.tt')).display,labels:[...seg.querySelectorAll('.tl')].map(x=>x.offsetWidth>0?x.textContent:''),fits:seg.scrollWidth<=seg.clientWidth+1,menu:!document.querySelector('#tmenu').hidden,sub:document.querySelector('#tsub').hidden?null:document.querySelector('#tsub').textContent}})()`);
+    check(`${wd} px: a session has one header, its tabs named`, hd.title === 'Fix the collision bug' && hd.own === 'none' && hd.labels.join() === 'Chat,Terminal,Changes' && hd.fits && hd.menu, hd);
+    await shot(`w${wd}-chat`);
+    await ev(`document.querySelector('#tmenu').click()`); await w(400);
+    check(`${wd} px: its menu opens from the top bar`, await ev(`!!document.querySelector('.pane.on .shd .menu [data-a=end]')`)); await shot(`w${wd}-menu`);
+    await ev(`document.body.click()`); await w(300);
+    await tab('Shell in dotfiles', 'term'); await shot(`w${wd}-terminal`);
+    await tab('Add a dark mode to Settings', 'changes'); await shot(`w${wd}-changes`);
+    for (const [h, n] of [['files', 'files'], ['agents', 'agents'], ['connectors', 'connectors'], ['auto-check-the-open-pull-requests', 'scheduled']]) {
+      await ev(`location.hash='${h}'`); await w(1300);
+      const t = await ev(`({top:getComputedStyle(document.querySelector('#ttl')).visibility==='visible'?document.querySelector('#ttl').textContent:'',h1:document.querySelector('#main .ph h1')?.textContent||''})`);
+      check(`${wd} px: ${n} says its name once`, !(t.top && t.h1 && t.top === t.h1), t);
+      await shot(`w${wd}-${n}`);
+    }
+    await ev(`MAIN.msgs=[];MAIN.shown=false;location.hash='home'`); await w(500);
+  }
+  await c.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true }); await w(300);
+
   check('no errors on the page', !logs.length, logs.slice(0, 8));
   fs.writeFileSync(path.join(OUT, 'phone-tour.json'), JSON.stringify(R, null, 2));
   // what's left is up to phone.sh: it closes SI on the computer and checks the phone shows that

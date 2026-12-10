@@ -108,7 +108,7 @@ for i in $(seq 50); do curl -s "http://127.0.0.1:$CP/json/version" >/dev/null 2>
 
 node scripts/shots/phone-tour.js "$CP" "http://127.0.0.1:$RP/index.html?t=$TOK" "$W/phone-shots" "$W" &
 TOUR=$!
-for i in $(seq 900); do [ -f "$W/phone-step1" ] && break; sleep 0.5; done
+for i in $(seq 1800); do [ -f "$W/phone-step1" ] && break; sleep 0.5; done
 
 # the commands the phone and SI use, against the same running SI
 si() { env -i SI_CTL="$W/ctl.sock" HOME="$W/home" PATH=/usr/bin python3 -I app/sictl.py "$@"; }
@@ -125,9 +125,9 @@ for l in sys.stdin:
 } > "$W/cli.txt" 2>&1 || true
 
 # the phone app's own code (Dart, dartssh2) against the same SI: a second pairing code, then its live test
-si notify '§pair2' >/dev/null
-for i in $(seq 100); do [ -f "$W/home/.pairlink2" ] && break; sleep 0.2; done
 if command -v "${FLUTTER:-flutter}" >/dev/null; then
+  si notify '§pair2' >/dev/null
+  for i in $(seq 100); do [ -f "$W/home/.pairlink2" ] && break; sleep 0.2; done
   ( cd phone && SI_LIVE_LINK="$W/home/.pairlink2" SI_LIVE_ADDR=127.0.0.1 SI_LIVE_USER=$(id -un) "${FLUTTER:-flutter}" test test/live_test.dart ) > "$W/dart.txt" 2>&1 \
     && echo "dart live test: passed" >> "$W/dart.txt" || echo "dart live test: FAILED" >> "$W/dart.txt"
 else echo "dart live test: skipped, no flutter (set FLUTTER)" > "$W/dart.txt"; fi
