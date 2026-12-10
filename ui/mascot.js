@@ -145,46 +145,50 @@ function mount() {
   function rezone() {
     const z = window.buddySpot && window.buddySpot(); if (!z) return;
     const k = keyOf(); if (k !== zkey) { manual = null; next = 0; zkey = k }
-    zone = z; if (!z.w && !z.h) { T.x = z.x; T.y = z.y }
+    zone = z; if (!z.w && !z.h) { if (T.x !== z.x || T.y !== z.y) { T.x = z.x; T.y = z.y; if (!hidden) PACE.add(frame) } }
     else if (T.x < z.x || T.x > z.x + z.w || T.y < z.y || T.y > z.y + z.h) next = 0;
   }
   function roam(now) {
     if (!zone || !(zone.w || zone.h) || now < next) return;
-    T.x = zone.x + Math.random() * zone.w; T.y = zone.y + Math.random() * zone.h; next = now + 4000 + Math.random() * 5000;
+    // a new spot every few seconds while you use SI; while you don't, now and then
+    T.x = zone.x + Math.random() * zone.w; T.y = zone.y + Math.random() * zone.h; next = now + (PACE.fps() >= 30 ? 4000 + Math.random() * 5000 : 20000 + Math.random() * 20000);
   }
   setInterval(rezone, 300); addEventListener('hashchange', () => setTimeout(rezone, 60)); addEventListener('resize', rezone); addEventListener('buddy:layout', rezone);
   addEventListener('pointermove', e => { cur = { x: e.clientX, y: e.clientY }; C.moved() }, { passive: true });
   const hit = el.querySelector('.bhit');
-  hit.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: P.x - e.clientX, dy: P.y - e.clientY, moved: false }; hit.setPointerCapture(e.pointerId) });
+  hit.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: P.x - e.clientX, dy: P.y - e.clientY, moved: false }; hit.setPointerCapture(e.pointerId); if (!hidden) PACE.add(frame) });
   hit.addEventListener('pointermove', e => { if (!drag) return; if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5) { drag.moved = true; el.classList.add('drag') } if (drag.moved) { T.x = e.clientX + drag.dx; T.y = e.clientY + drag.dy } });
   hit.addEventListener('pointerup', () => { if (!drag) return; const d = drag; drag = null; el.classList.remove('drag'); if (d.moved) { manual = { x: T.x, y: T.y }; zkey = keyOf() } else { C.poke(); window.buddyClick && window.buddyClick() } });
   hit.addEventListener('pointercancel', () => { drag = null; el.classList.remove('drag') });
   hit.addEventListener('contextmenu', e => { e.preventDefault(); window.buddyMenu && window.buddyMenu(e.clientX, e.clientY) });
   hit.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); C.poke(); window.buddyClick && window.buddyClick() } });
 
+  // drawn on SI's one clock (pace.js): every frame while you drag SI, 60 times a second while it flies somewhere, and
+  // floating in place at the clock's resting rate. Hidden (out on the desktop), it doesn't draw at all
+  let tf = '';
   function frame(now) {
-    requestAnimationFrame(frame);
-    if (document.hidden || hidden) return;
-    // full speed while SI moves; floating in place needs 30 frames a second, or 20 when the window isn't focused
-    const busy = drag || Math.abs(P.vx) + Math.abs(P.vy) > 4 || Math.abs(P.s - (zone ? zone.s : 1)) > .01;
-    if (!busy && now - last < (document.hasFocus() ? 31 : 48)) return;
-    const dt = clamp((now - last) / 1000, 0, .05); last = now;
+    if (hidden) { last = now; return null }
+    const busy = drag || Math.abs(P.vx) + Math.abs(P.vy) > 15 || Math.abs(P.s - (zone ? zone.s : 1)) > .01;
+    const dt = clamp((now - last) / 1000, 0, .1); last = now;
     roam(now);
     const goal = drag && drag.moved ? T : manual || T, s = zone ? zone.s : 1;
     const k = drag && drag.moved ? 160 : RM ? 60 : 24, c = 2 * Math.sqrt(k) * .82;
-    P.vx += ((goal.x - P.x) * k - P.vx * c) * dt; P.vy += ((goal.y - P.y) * k - P.vy * c) * dt; P.x += P.vx * dt; P.y += P.vy * dt;
+    // the spring in small steps, so a long gap between frames can't throw SI off
+    for (let r = dt; r > 0; r -= .02) { const h = Math.min(r, .02); P.vx += ((goal.x - P.x) * k - P.vx * c) * h; P.vy += ((goal.y - P.y) * k - P.vy * c) * h; P.x += P.vx * h; P.y += P.vy * h }
     P.s += (s - P.s) * damp(5, dt);
-    el.style.transform = `translate(${(P.x - BOX / 2).toFixed(1)}px,${(P.y - BOX / 2).toFixed(1)}px) scale(${P.s.toFixed(3)})`;
+    const tr = `translate(${(P.x - BOX / 2).toFixed(1)}px,${(P.y - BOX / 2).toFixed(1)}px) scale(${P.s.toFixed(3)})`;
+    if (tr !== tf) el.style.transform = tf = tr;
     if (cur) { const dx = cur.x - P.x, dy = cur.y - P.y, d = Math.hypot(dx, dy) || 1, f = Math.min(1, d / (160 * Math.max(P.s, .4))); C.look(dx / d * f, -dy / d * f * .9) }
     C.vel(P.vx, P.vy); C.update(dt); C.render();
     if (sayT && now > sayT) { say.classList.remove('on'); sayT = 0 }
     if (say.classList.contains('on')) { const r = 52 * P.s, w = say.offsetWidth, h = say.offsetHeight, left = P.x + r + w + 12 > innerWidth; say.style.left = clamp(left ? P.x - r - w - 6 : P.x + r + 6, 8, innerWidth - w - 8) + 'px'; say.style.top = clamp(P.y - r - h * .6, 8, innerHeight - h - 8) + 'px' }
+    return drag ? 0 : busy ? 16 : PACE.rest();
   }
-  requestAnimationFrame(frame);
+  PACE.add(frame);
   const SIM = {
-    poke() { C.poke() },
-    say(text, ms = 4500) { say.textContent = text; say.classList.add('on'); sayT = performance.now() + ms },
-    hide(h) { hidden = !!h; el.hidden = hidden; if (hidden) say.classList.remove('on') },
+    poke() { C.poke(); if (!hidden) PACE.add(frame) },
+    say(text, ms = 4500) { say.textContent = text; say.classList.add('on'); sayT = performance.now() + ms; if (!hidden) PACE.add(frame) },
+    hide(h) { hidden = !!h; el.hidden = hidden; if (hidden) say.classList.remove('on'); else PACE.add(frame) },
     cursor(x, y) { cur = { x, y } },
     rezone, get hidden() { return hidden },
   };
@@ -206,7 +210,10 @@ function desk() {
   addEventListener('pointerup', e => { if (e.button !== 0 || !held) return; held = false; B.up() });
   addEventListener('pointercancel', () => { if (held) { held = false; B.up() } });
   addEventListener('contextmenu', e => { e.preventDefault(); B.menu() });
-  (function frame(now) { requestAnimationFrame(frame); if (!shown || now - last < 31) return; const dt = clamp((now - last) / 1000, 0, .05); last = now; C.update(dt); C.render() })(performance.now());
+  // on SI's one clock (pace.js): smoother while the cursor moves and SI follows it with its eyes, calmer when it's still
+  PACE.focusless = true;
+  B.onFrame(d => { if (d.moved) PACE.poke(2000) });
+  PACE.add(function frame(now) { if (!shown) { last = now; return 250 } const dt = clamp((now - last) / 1000, 0, .1); last = now; C.update(dt); C.render(); return PACE.rest() });
 }
 
 /* in SI's popup on the desktop: SI above the box, looking at your cursor */

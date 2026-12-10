@@ -3,7 +3,8 @@
    a small fluid simulation in WebGL2 on top: it pushes the velocity field, swirls are kept alive, pressure keeps it
    flowing like a liquid, and the colour is carried along. The colour slowly settles back into the marble so the box
    never washes out. One canvas, kept across page changes and moved into whichever box is on screen:
-   SI's on Home, or the reply box in a session's chat.
+   SI's on Home, or the reply box in a session's chat. It draws on SI's one clock (pace.js), with everything else that
+   moves by itself.
    Without WebGL2 the box keeps its CSS rainbow; with reduced motion the marble is still and the cursor leaves it alone. */
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cv = document.createElement('canvas'); cv.className = 'paint'; cv.setAttribute('aria-hidden', 'true');
@@ -137,7 +138,7 @@ void main() { vec3 c = texture(S, uv).rgb; vec2 g = vec2(l(vec2(st.x, 0)) - l(-v
     if (RM || !cv.isConnected) { prev = null; return }
     const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, m = 12;
     if (x < -m || y < -m || x > r.width + m || y > r.height + m) { prev = null; return }
-    if (prev) splats.push([x, y, x - prev[0], y - prev[1]]);
+    if (prev) { splats.push([x, y, x - prev[0], y - prev[1]]); if (still) PACE.add(frame) }
     prev = [x, y];
   }, { passive: true });
   addEventListener('pointerleave', () => { prev = null });
@@ -158,24 +159,24 @@ void main() { vec3 c = texture(S, uv).rgb; vec2 g = vec2(l(vec2(st.x, 0)) - l(-v
     run('dye', dye.w, { V: vel.r, S: dye.r, vt, px: [W, H], amb: AMB, dt, back: 1 - Math.exp(-dt * .3), t, asp, seed }); dye.swap();
     return true;
   }
+  // drawn on SI's one clock (pace.js): at rest only the current moves the paint, which is smooth enough at the clock's
+  // resting rate; once pushed, the fluid runs about 60 times a second until it settles. Without a box on the page it
+  // only looks again now and then
   function frame(now) {
-    requestAnimationFrame(frame);
     const host = document.getElementById('mf') || document.querySelector('.pane.on .cbox') || document.querySelector('.cbox');
-    if (!host) { prev = null; return }
+    if (!host) { prev = null; last = now; return 100 }
     if (cv.parentNode !== host) host.prepend(cv);
-    if (document.hidden) return;
     const fresh = size();
-    if (RM) { if (fresh) run('show', null, { S: dye.r, st: [1 / cv.width, 1 / cv.height] }); return }
-    // at rest only the current moves the paint, so 30 frames a second is smooth enough (10 when SI isn't the focused
-    // window); once pushed, the fluid runs every frame until it settles
-    if (still && !splats.length && !fresh && now - last < (document.hasFocus() ? 32 : 100)) return;
-    const dt = Math.min(still && !splats.length ? .1 : .033, (now - last) / 1000 || .016); last = now;
+    if (RM) { if (fresh) run('show', null, { S: dye.r, st: [1 / cv.width, 1 / cv.height] }); return 100 }
+    const pushed = !still || splats.length;
+    const dt = Math.min(pushed ? .033 : .1, (now - last) / 1000 || .016); last = now;
     t += dt;
     if (!step(dt)) run('dye', dye.w, { V: vel.r, S: dye.r, vt: [0, 0], px: [W, H], amb: AMB, dt, back: 1 - Math.exp(-dt * .3), t, asp: W / H, seed }), dye.swap();
     run('show', null, { S: dye.r, st: [1 / cv.width, 1 / cv.height] });
     settle(dt);
+    return still ? PACE.rest() : 15;
   }
   // stop simulating a while after the last push, when the paint has stopped moving
   function settle(dt) { if (still) return; quiet += dt; if (quiet > 6) { still = true; quiet = 0; run('advect', vel.w, { V: vel.r, S: vel.r, vt: [0, 0], dt: 0, keep: 0 }); vel.swap() } }
-  requestAnimationFrame(frame);
+  PACE.add(frame);
 }

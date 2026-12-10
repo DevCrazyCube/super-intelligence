@@ -50,11 +50,21 @@ function createWindow() {
     // with SI_SHOT_DIR the script can also log "si:shot <name>" to save what's on screen, and "si:rec <name> [x y w h]" …
     // "si:rec" to save every frame in between, cut to that part of the page, with the time of each (the README's
     // pictures and recordings are made this way)
-    let frame = null, rec = null, recN = 0, recBox = null, recT = []; const SD = process.env.SI_SHOT_DIR;
+    let frame = null, rec = null, recN = 0, recBox = null, recT = [], paints = 0, dbg = false; const SD = process.env.SI_SHOT_DIR;
+    // "si:perf <label>" prints how many frames the page has drawn and the renderer's main-thread time so far, for
+    // measuring what SI costs while nothing happens
+    const perf = async label => {
+      const wc = win.webContents;
+      try {
+        if (!dbg) { wc.debugger.attach('1.3'); await wc.debugger.sendCommand('Performance.enable'); dbg = true }
+        const m = Object.fromEntries((await wc.debugger.sendCommand('Performance.getMetrics')).metrics.map(x => [x.name, x.value]));
+        console.log('console> perf', JSON.stringify({ label, t: Date.now(), paints, task: m.TaskDuration, script: m.ScriptDuration, style: m.RecalcStyleDuration, layout: m.LayoutDuration, styleN: m.RecalcStyleCount, layoutN: m.LayoutCount }));
+      } catch (e) { console.log('console> perf failed', e.message) }
+    };
     // a new window is clamped to the screen; resizing it afterwards isn't, so the pictures can be bigger than the display
     { const [w, h] = (process.env.SI_SIZE || '1440x920').split('x').map(Number); win.setContentSize(w * shotZoom(), h * shotZoom()) }
     win.webContents.on('paint', (_e, _d, img) => {
-      frame = img; if (!rec) return;
+      frame = img; paints++; if (!rec) return;
       // raw pixels: encoding a PNG here would hold up the page and drop frames; finish.py encodes them afterwards
       const im = recBox ? img.crop(recBox) : img, sz = im.getSize();
       if (!recN) fs.writeFileSync(path.join(SD, rec, 'size.txt'), `${sz.width} ${sz.height}`);
@@ -64,6 +74,18 @@ function createWindow() {
     if (shotZoom() > 1) win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(shotZoom()));
     win.webContents.on('console-message', e => {
       const m = String(e.message || '');
+      if (m.startsWith('si:perf ')) { perf(m.slice(8).trim()); return }
+      if (m === 'si:prof start') { const d = win.webContents.debugger; (async () => { if (!dbg) { d.attach('1.3'); await d.sendCommand('Performance.enable'); dbg = true } await d.sendCommand('Profiler.enable'); await d.sendCommand('Profiler.setSamplingInterval', { interval: 500 }); await d.sendCommand('Profiler.start') })().catch(e => console.log('console> prof failed', e.message)); return }
+      if (m === 'si:prof stop') {
+        // where the page's own thread spent its time, by function, heaviest first
+        win.webContents.debugger.sendCommand('Profiler.stop').then(({ profile: p }) => {
+          const self = {}, dt = {}; p.samples.forEach((id, i) => { dt[id] = (dt[id] || 0) + (p.timeDeltas[i] || 0) });
+          for (const n of p.nodes) { const f = n.callFrame, k = `${f.functionName || '(anon)'} ${(f.url || '').split('/').slice(-2).join('/')}:${f.lineNumber + 1}`; self[k] = (self[k] || 0) + (dt[n.id] || 0) }
+          const tot = Object.values(self).reduce((a, b) => a + b, 0);
+          console.log('console> prof', JSON.stringify(Object.entries(self).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => [k, +(100 * v / tot).toFixed(1)])));
+        }).catch(e => console.log('console> prof failed', e.message));
+        return;
+      }
       if (SD && m.startsWith('si:shot ')) { if (frame) fs.writeFileSync(path.join(SD, m.slice(8).trim() + '.png'), frame.toPNG()); return }
       if (SD && m.startsWith('si:rec')) {
         if (rec) fs.writeFileSync(path.join(SD, rec, 'times.txt'), recT.join('\n'));
@@ -1049,7 +1071,8 @@ function closeBuddy() { if (buddy) buddy.destroy(); buddy = null; stopWatch(); r
 let watchGen = 0, watchNow = null;
 function stopWatch() { watchGen++; if (watch) clearTimeout(watch); watch = null; watchNow = null }
 // the eyes follow the cursor; while you drag, the window follows it too
-// how often to look: every frame while you drag SI, 30 times a second while the cursor moves, 5 once it's been still a while
+// how often to look: every frame while you drag SI, 20 times a second while the cursor moves (the eyes ease toward it,
+// so that's smooth), 4 once it's been still a while
 function startWatch() {
   stopWatch(); let prev = null, still = 0; const gen = watchGen;
   const tick = async () => {
@@ -1062,7 +1085,7 @@ function startWatch() {
         if (drag.moved) { P.x = drag.px + c.x - drag.cx; P.y = drag.py + c.y - drag.cy; await place(buddy, 'SI buddy', P.x, P.y) }
       }
       if (moved && buddy) buddy.webContents.send('b:frame', { x: c.x - P.x, y: c.y - P.y, moved: true });
-    } finally { if (gen === watchGen && buddy && !watch) watch = setTimeout(tick, drag ? 16 : still < 60 ? 33 : 200) }
+    } finally { if (gen === watchGen && buddy && !watch) watch = setTimeout(tick, drag ? 16 : still < 40 ? 50 : 250) }
   };
   watchNow = () => { if (watch) { clearTimeout(watch); watch = setTimeout(tick, 0) } };
   watch = setTimeout(tick, 0);
@@ -1159,7 +1182,8 @@ ipcMain.on('spot:thread', (_e, d) => { if (spot && spotOn) spot.webContents.send
 ipcMain.on('spot:close', () => closeSpot());
 ipcMain.on('spot:full', () => bringApp());
 
-/* the in-app SI keeps looking at the cursor after it leaves the window */
+/* the in-app SI keeps looking at the cursor after it leaves the window: 15 times a second while it moves (the eyes ease
+   toward it), 4 once it's been still a while */
 let lookOut = null;
 ipcMain.on('pointer:out', (_e, out) => {
   if (lookOut) { clearTimeout(lookOut); lookOut = null }
@@ -1172,7 +1196,7 @@ ipcMain.on('pointer:out', (_e, out) => {
     if (!at || ++n % 30 === 0) { if (HYPR) { const w = await hyprWindow(win.getTitle() || 'SI'); at = w ? w.at : null } else { const [x, y] = win.getContentBounds ? [win.getContentBounds().x, win.getContentBounds().y] : win.getPosition(); at = [x, y] } }
     const c = await cursorPos(); const moved = c && (!prev || c.x !== prev.x || c.y !== prev.y); prev = c || prev; still = moved ? 0 : still + 1;
     if (moved && at && win) win.webContents.send('cursor', c.x - at[0], c.y - at[1]);
-    if (lookOut) lookOut = setTimeout(tick, still < 60 ? 33 : 200);
+    if (lookOut) lookOut = setTimeout(tick, still < 30 ? 66 : 250);
   };
   lookOut = setTimeout(tick, 0);
 });

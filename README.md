@@ -299,6 +299,9 @@ flowchart LR
   `.claude/settings.json`, keeping any entries of your own.
 - **Light on memory.** On a 53 MB conversation, SI uses about 300 MB in total, for the main process, the window and
   the helpers together.
+- **Quiet while you're elsewhere.** What moves by itself (the paint, SI, the rainbow rings and the spinning dots) draws
+  on one shared clock: 30 frames a second while you use SI, 12 while it's on screen but you aren't using it, and none
+  while it's hidden, instead of every screen refresh.
 
 ## Your data
 
