@@ -20,6 +20,7 @@ package() {
   install -Dm755 packaging/si.sh "$pkgdir/usr/bin/si"
   install -Dm644 packaging/si.desktop "$pkgdir/usr/share/applications/si.desktop"
   install -Dm644 packaging/si.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/si.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 app/ui/vendor/XTERM-LICENSE "$pkgdir/usr/share/licenses/$pkgname/xterm.js-LICENSE"
   install -Dm644 app/ui/vendor/FIGTREE-LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/Figtree-LICENSE.txt"
   install -Dm644 app/ui/vendor/JETBRAINSMONO-LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/JetBrainsMono-LICENSE.txt"
