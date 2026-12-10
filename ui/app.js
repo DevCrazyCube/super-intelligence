@@ -343,8 +343,12 @@ function paintChat(col,s,from=0){const want=chatBlocks(s,from),have=[...col.chil
   const tp=document.createElement('template');tp.innerHTML=want.slice(i).map(blkH).join('');const add=[...tp.content.children];col.append(tp.content);s.dirty=0;
   return add.filter(e=>!old.has(e.dataset.k))}
 document.addEventListener('selectionchange',()=>{if(!getSelection().isCollapsed)return;const s=R().s;if(s&&s.dirty)paintSession(s);if(MAIN.dirty)paintMain()});
-const comp=s=>`<div class="comp"><div class="cbox glow"><div class="att" id="att"></div><textarea id="ci" rows="1" placeholder="Reply to ${AG[s.ag].n}" aria-label="Reply to ${AG[s.ag].n}">${esc(s.draft)}</textarea><div class="crow"><button class="ib" data-a="attach" aria-label="Attach files from Files">${ic('clip')}</button>${s.real?'<span class="mode">Sends to the terminal</span>':'<button class="mode" data-a="auto" id="autob"></button>'}<button class="send" id="sendb" data-a="send"></button></div></div></div>`;
-const termHTML=s=>s.real?`<div class="term"><div class="tbar"><span>${st.tools.tmux?`tmux ${esc(s.tmux)}`:'Terminal'}</span><span>${esc(s.cwd||PJ[s.p].path)}</span></div><div class="xt" id="xt"></div></div>`:`<div class="term"><div class="tbar"><span>tmux ${esc(s.tmux)}</span><span>${esc(s.wt||s.cwd||PJ[s.p].path)}</span></div><div class="tout" id="tout"></div><label class="tin"><span>${s.ag==='shell'?'$':'›'}</span><input id="ti" autocomplete="off" spellcheck="false" aria-label="Type into the terminal" placeholder="${s.ag==='shell'?'Type a command, or help':'Type to the agent; 1, 2 or 3 answers a prompt'}"></label></div>`;
+const ended=s=>!!(s.real&&s.st==='done'&&!s.main);
+const replyTo=s=>ended(s)?`Write to ${canResume(s)?'resume':'restart'} ${AG[s.ag].n}`:`Reply to ${AG[s.ag].n}`;
+const comp=s=>`<div class="comp"><div class="cbox glow"><div class="att" id="att"></div><textarea id="ci" rows="1" placeholder="${replyTo(s)}" aria-label="${replyTo(s)}">${esc(s.draft)}</textarea><div class="crow"><button class="ib" data-a="attach" aria-label="Attach files from Files">${ic('clip')}</button>${s.real?`<span class="mode">${ended(s)?(canResume(s)?'Resumes the session':'Starts it again'):'Sends to the terminal'}</span>`:'<button class="mode" data-a="auto" id="autob"></button>'}<button class="send" id="sendb" data-a="send"></button></div></div></div>`;
+const termHTML=s=>s.real&&s.st==='done'?endH(s):s.real?`<div class="term"><div class="tbar"><span>${st.tools.tmux?`tmux ${esc(s.tmux)}`:'Terminal'}</span><span>${esc(s.cwd||PJ[s.p].path)}</span></div><div class="xt" id="xt"></div></div>`:`<div class="term"><div class="tbar"><span>tmux ${esc(s.tmux)}</span><span>${esc(s.wt||s.cwd||PJ[s.p].path)}</span></div><div class="tout" id="tout"></div><label class="tin"><span>${s.ag==='shell'?'$':'›'}</span><input id="ti" autocomplete="off" spellcheck="false" aria-label="Type into the terminal" placeholder="${s.ag==='shell'?'Type a command, or help':'Type to the agent; 1, 2 or 3 answers a prompt'}"></label></div>`;
+const canResume=s=>!!(s.sid&&(s.ag==='claude'||s.ag==='codex'));
+const endH=s=>`<div class="tend"><div class="empty"><b>This session has stopped</b><p>Its terminal is gone, for example after a restart. ${canResume(s)?`${AG[s.ag].n} can pick the conversation back up where it left off.`:'It can start again in the same folder.'}</p><button class="btn pri" data-a="revive">${canResume(s)?'Resume':'Start again'}</button></div></div>`;
 function termOf(s){if(s.ag==='shell')return s.term;const p=PJ[s.p],T=[['tp',`${s.wt?'…/'+s.wt.split('/').pop():p.path}${s.br?` (${s.br})`:''} $ ${AG[s.ag].cmd}`],['',' ']];
   for(const m of s.msgs){const c=m.x?m.x.replace(/`/g,''):'';
     if(m.r==='u')T.push(['u','› '+m.x],['',' ']);
@@ -368,7 +372,8 @@ function setTab(s){if(s.ag==='shell'&&s.tab==='chat')s.tab='term';s._nc=0;termLe
 function paintSession(s){if(R().s!==s||!$('#shd'))return;$('#shd').innerHTML=shd(s);M.segs($('#shd'));
   if(s.tab==='chat'){const log=$('#log');if(!log)return;const nb=log.scrollHeight-log.scrollTop-log.clientHeight<90;const add=paintChat($('#col'),s);if(add&&add.length&&s._nc)M.items(add.flatMap(e=>[...e.children]),{y:12,stagger:.07,max:6,d:.6});s._nc=1;if(nb)log.scrollTop=log.scrollHeight;
     const b=$('#sendb');const busy=s.busy&&!s.real;b.dataset.a=busy?'stop':'send';b.innerHTML=ic(busy?'stop':'send');b.setAttribute('aria-label',busy?'Stop':'Send');
-    if($('#autob'))$('#autob').textContent=s.auto?'Runs commands without asking':'Asks before running commands';$('#att').innerHTML=attH(s)}
+    if($('#autob'))$('#autob').textContent=s.auto?'Runs commands without asking':'Asks before running commands';
+    const ci=$('#ci');if(ci&&ci.placeholder!==replyTo(s)){ci.placeholder=replyTo(s);ci.setAttribute('aria-label',replyTo(s));const md=ci.closest('.cbox').querySelector('span.mode');if(md)md.textContent=ended(s)?(canResume(s)?'Resumes the session':'Starts it again'):'Sends to the terminal'}$('#att').innerHTML=attH(s)}
   else if(s.tab==='term'&&!s.real){const o=$('#tout');if(!o)return;const nb=o.scrollHeight-o.scrollTop-o.clientHeight<90;o.innerHTML=termOf(s).map(([c,t])=>`<div class="${c}">${esc(t)}</div>`).join('');if(nb)o.scrollTop=o.scrollHeight}
   else if(s.tab==='changes')$('#chg').innerHTML=chgHTML(s)}
 function liveUpd(s,m){if(R().s===s){if(s.tab==='chat'){const e=$('#live'),log=$('#log');if(e){const nb=log.scrollHeight-log.scrollTop-log.clientHeight<90;e.innerHTML=md(m.x)+'<span class="caret"></span>';if(nb)log.scrollTop=log.scrollHeight}}else if(s.tab==='term')paintSession(s)}}
@@ -399,6 +404,7 @@ const TC={'Next.js':'npx tsc --noEmit','Vite':'npm run build','Node':'npm test',
 function reply(s,t){const p=PJ[s.p],gf=firstFile(p.node)||'README.md',yes=/^(y|yes|ok|okay|go|sure|do it|go ahead|please)\b/i.test(t.trim());
   return [Tm('Search',yes?p.n:kw(t),'3 matches'),Tm('Edit',gf,'+12 −4'),{r:'f',files:[F(gf,12,4,null)]},Tm('Ran',TC[p.stack]||'make test','passed'),A(yes?`Done. I changed \`${gf}\` and the checks pass. The diff is under Changes.`:`Done with “${shorten(t)}”. I changed \`${gf}\` and the checks still pass. The diff is under Changes.`)]}
 function send(s,text){text=text.trim();if(!text&&!s.att.length)return false;
+  if(ended(s)){const refs=s.att.map(a=>'@'+(/\s/.test(a.p)?`"${a.p}"`:a.p)).join(' ');s.att=[];s.draft='';revive(s,[text,refs].filter(Boolean).join(' '));return true}
   if(s.real){const refs=s.att.map(a=>'@'+(/\s/.test(a.p)?`"${a.p}"`:a.p)).join(' ');text=[text,refs].filter(Boolean).join(' ');(inTmux(s)?APP.tmux.send(s.tmux,text):APP.pty.write(s.id,text.replace(/\n/g,'\r')+'\r'));if(s.st==='approve'){s.st='run';paint()}s.att=[];s.draft='';setTimeout(()=>pollTranscript(s),900);return true}
   if(s.busy){toast('Wait for the agent to finish, or stop it first.');return false}
   const pm=pending(s);if(pm)pm.done=pm.r==='p'?'deny':text;s.msgs.push(Um(text+(s.att.length?`\nAttached: ${s.att.map(a=>a.n).join(', ')}`:'')));s.att=[];s.draft='';
@@ -449,6 +455,16 @@ async function spawnReal(s,args,attach){
     tmWatch();if(R().s===s&&s.tab==='term')attachTerm(s);return true}
   const t=xtermFor(s);const r=await APP.pty.spawn({id:s.id,cwd:s.cwdAbs,args,tmux:null,attach:false,cols:t?.cols||120,rows:t?.rows||32});
   if(r.error){s.st='done';s.msgs=[...s.msgs,{r:'n',x:r.error}];toast(r.error);paint();return false}return true}
+// a session whose terminal is gone (SI or the computer restarted) picks up where it left off: the same conversation,
+// in a new tmux session of the same name. What you wrote goes along: to Claude Code as part of its start, to the others
+// once they're up
+async function revive(s,text=''){if(!APP||!ended(s)||s.reviving)return;
+  if(s.sid){const dup=S.find(x=>x!==s&&x.real&&x.sid===s.sid&&x.st!=='done');if(dup){go('session-'+dup.id);toast('That conversation is open here already');return}}
+  const res=canResume(s),args=s.ag==='shell'?[]:s.ag==='claude'&&res?['claude','--resume',s.sid,...(text?[text]:[])]:s.ag==='codex'&&res?['codex','resume',s.sid]:[AG[s.ag].cmd];
+  s.reviving=1;if(s.xt){try{s.xt.dispose()}catch{}s.xt=null;s.xel=null;s.fit=null;s.opened=0}s.pty=0;s.st='run';s.ended=0;s.since=Date.now();s.ask=null;paint();
+  const ok=await spawnReal(s,args);s.reviving=0;if(!ok)return;
+  if(text&&!(s.ag==='claude'&&res))setTimeout(()=>APP.tmux.send(s.tmux,text),s.ag==='shell'?400:3000);
+  saveSessions();tmWatch();if(R().s===s)setTab(s);toast(res?'Resumed':'Started again');if(s.ag!=='shell')setTimeout(()=>pollTranscript(s),1500)}
 // what SI keeps an eye on: every running tmux session, SI's own included
 const tmWatch=()=>APP&&st.tools.tmux&&APP.tmux.watch([...S,MAIN].filter(s=>s.real&&s.tmux&&(s.main||s.st!=='done')).map(s=>({id:s.id,name:s.tmux})));
 APP&&APP.tmux.onState(L=>{for(const id in L){const s=SS[id],x=L[id];if(!s)continue;
@@ -644,6 +660,7 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'bhide':setBuddy('off');break;
   case 'send':{const c=$('#ci');if(send(s,c.value)){c.value='';size(c)}c.focus()}break;
   case 'stop':stop(s);break;
+  case 'revive':revive(s);break;
   case 'perm':answerPerm(s,v);break;
   case 'ans':answerQ(s,v);break;
   case 'auto':s.auto=!s.auto;paintSession(s);break;
@@ -769,11 +786,16 @@ addEventListener('hashchange',()=>{document.body.classList.remove('nav');view()}
     // the Home project first: sessions in folders that aren't projects belong to it, and used to be dropped here
     const home=ensureProject(ROOT),saved=(await APP.sessions.load()).sessions||[],tinfo=st.tools.tmux?((await APP.tmux.info()).list||[]):[],alive=new Set(tinfo.map(x=>x.name));
     if(PREF.mainSid)mainPrep().then(o=>{if(!o)return;MAIN.sid=PREF.mainSid;MAIN.created=0;pollTranscript(MAIN);if(alive.has('si-main'))mainStart()});
-    for(const o of saved){const p=PJ[o.p]||projAt(o.cwdAbs)||home;const s=mk({...o,p:p.id,real:1,tab:o.ag==='shell'?'term':'chat',st:alive.has(o.tmux)?'run':'done'});S.push(s);SS[s.id]=s;if(s.st==='run')spawnReal(s,[],true)}
+    // the same conversation saved more than once, none of them running (resumed twice before SI checked for that):
+    // keep the newest. Copies that are running all stay
+    const one=new Map();for(const o of saved){if(!o.sid||alive.has(o.tmux))continue;const k=o.ag+o.sid,a=one.get(k);if(!a||(o.created||0)>(a.created||0))one.set(k,o)}
+    const keep=o=>!o.sid||alive.has(o.tmux)||(one.get(o.ag+o.sid)===o&&!saved.some(x=>x.sid===o.sid&&x.ag===o.ag&&alive.has(x.tmux)));
+    const dropped=saved.length-saved.filter(keep).length;
+    for(const o of saved.filter(keep)){const p=PJ[o.p]||projAt(o.cwdAbs)||home;const s=mk({...o,p:p.id,real:1,tab:o.ag==='shell'?'term':'chat',st:alive.has(o.tmux)?'run':'done'});S.push(s);SS[s.id]=s;if(s.st==='run')spawnReal(s,[],true)}
     // sessions SI started and then lost track of are still running in tmux: bring them back
     const known=new Set(saved.map(o=>o.tmux));let back=0;
     for(const x of tinfo){if(!/^si-/.test(x.name)||x.name==='si-main'||known.has(x.name))continue;adopt(x,home);back++}
-    if(back){saveSessions();tmWatch()}}
+    if(back||dropped){saveSessions();tmWatch()}}
   else{setProjects(kids(ROOT).filter(n=>n.d&&n.meta).map(projFromNode));
     fm.pins=DEMO_PINS.filter(n=>PJ[pid(n)]);initAgentsDemo();
     const hub=kids(ROOT).find(x=>x.n==='.agents');if(hub){for(const f of HUB){const parts=f.rel.split('/');let d=hub;for(const seg of parts.slice(0,-1)){let x=kids(d).find(k=>k.n===seg&&k.d);if(!x){x={n:seg,d:1,c:[],m:T0/1e3,sample:1};vAdd(d,x)}d=x}vAdd(d,{n:parts.at(-1),d:0,s:f.txt.length,m:T0/1e3,txt:f.txt,sample:1})}}

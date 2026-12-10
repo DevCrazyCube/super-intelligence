@@ -1,7 +1,8 @@
 /* The paint in SI's box on Home: marbled colour, SI's rainbow, that you can drag through with the cursor like thick
-   wet paint. It is a small fluid simulation in WebGL2: the cursor pushes the velocity field, swirls are kept alive,
-   pressure keeps it flowing like a liquid, and the colour is carried along. The colour slowly settles back into the
-   marble so the box never washes out. One canvas, kept across page changes and moved into whichever box is on screen:
+   wet paint. A slow current carries the colour all the time, so the paint keeps flowing by itself. The cursor adds
+   a small fluid simulation in WebGL2 on top: it pushes the velocity field, swirls are kept alive, pressure keeps it
+   flowing like a liquid, and the colour is carried along. The colour slowly settles back into the marble so the box
+   never washes out. One canvas, kept across page changes and moved into whichever box is on screen:
    SI's on Home, or the reply box in a session's chat.
    Without WebGL2 the box keeps its CSS rainbow; with reduced motion the marble is still and the cursor leaves it alone. */
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -49,9 +50,14 @@ void main() { vec2 d = (uv - pt) * px; o = vec4(texture(V, uv).xy + f * exp(-dot
     // carry a field along the velocity (semi-Lagrangian), losing a little each step
     advect: `uniform sampler2D V, S; uniform vec2 vt; uniform float dt, keep;
 void main() { o = keep * texture(S, uv - dt * texture(V, uv).xy * vt); }`,
-    // the colour is carried too, and drifts back toward the marble
-    dye: `uniform sampler2D V, S; uniform vec2 vt; uniform float dt, back;` + MARBLE + `
-void main() { vec3 a = texture(S, uv - dt * texture(V, uv).xy * vt).rgb; o = vec4(mix(a, marble(uv), back), 1.); }`,
+    // the colour is carried by the fluid and by the current, and drifts back toward the marble. The current is the
+    // curl of a slowly changing noise: smooth, and it swirls without piling the paint up anywhere
+    dye: `uniform sampler2D V, S; uniform vec2 vt, px; uniform float dt, back, amb;` + MARBLE + `
+float psi(vec2 p) { return n(p + vec2(.11, -.07) * t) + .5 * n(p * 2.1 + vec2(-.06, .09) * t + 3.7); }
+vec2 cur(vec2 uv) { vec2 p = uv * vec2(asp, 1.) * 1.3 + seed; float e = .05;
+  return vec2(psi(p + vec2(0, e)) - psi(p - vec2(0, e)), psi(p - vec2(e, 0)) - psi(p + vec2(e, 0))) / (2. * e); }
+void main() { vec2 d = dt * (texture(V, uv).xy * vt + amb * cur(uv) / px);
+  vec3 a = texture(S, uv - d).rgb; o = vec4(mix(a, marble(uv), back), 1.); }`,
     base: MARBLE + `void main() { o = vec4(marble(uv), 1.); }`,
     curl: `uniform sampler2D V; uniform vec2 vt;
 void main() { float L = texture(V, uv - vec2(vt.x, 0)).y, R = texture(V, uv + vec2(vt.x, 0)).y, B = texture(V, uv - vec2(0, vt.y)).x, T = texture(V, uv + vec2(0, vt.y)).x;
@@ -113,7 +119,7 @@ void main() { vec3 c = texture(S, uv).rgb; vec2 g = vec2(l(vec2(st.x, 0)) - l(-v
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  const seed = [Math.random() * 40, Math.random() * 40];
+  const seed = [Math.random() * 40, Math.random() * 40], AMB = 22;  // how fast the current carries the paint, about px a second
   let W = 0, H = 0, quiet = 0, vel, dye, prs, dv, crl, cell = 6, t = Math.random() * 100, last = 0, splats = [], prev = null, still = true;
   function size() {
     const r = cv.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
@@ -149,7 +155,7 @@ void main() { vec3 c = texture(S, uv).rgb; vec2 g = vec2(l(vec2(st.x, 0)) - l(-v
     for (let i = 0; i < 18; i++) { run('press', prs.w, { P: prs.r, D: dv, vt }); prs.swap() }
     run('grad', vel.w, { P: prs.r, V: vel.r, vt }); vel.swap();
     run('advect', vel.w, { V: vel.r, S: vel.r, vt, dt, keep: Math.exp(-dt * 1.4) }); vel.swap();
-    run('dye', dye.w, { V: vel.r, S: dye.r, vt, dt, back: 1 - Math.exp(-dt * .3), t, asp, seed }); dye.swap();
+    run('dye', dye.w, { V: vel.r, S: dye.r, vt, px: [W, H], amb: AMB, dt, back: 1 - Math.exp(-dt * .3), t, asp, seed }); dye.swap();
     return true;
   }
   function frame(now) {
@@ -160,12 +166,12 @@ void main() { vec3 c = texture(S, uv).rgb; vec2 g = vec2(l(vec2(st.x, 0)) - l(-v
     if (document.hidden) return;
     const fresh = size();
     if (RM) { if (fresh) run('show', null, { S: dye.r, st: [1 / cv.width, 1 / cv.height] }); return }
-    // at rest the marble only drifts, so 15 frames a second is plenty (6 when SI isn't the focused window)
-    if (still && !splats.length && !fresh && now - last < (document.hasFocus() ? 66 : 160)) return;
-    const dt = Math.min(still && !splats.length ? .2 : .033, (now - last) / 1000 || .016); last = now;
+    // at rest only the current moves the paint, so 30 frames a second is smooth enough (10 when SI isn't the focused
+    // window); once pushed, the fluid runs every frame until it settles
+    if (still && !splats.length && !fresh && now - last < (document.hasFocus() ? 32 : 100)) return;
+    const dt = Math.min(still && !splats.length ? .1 : .033, (now - last) / 1000 || .016); last = now;
     t += dt;
-    // at rest the marble drifts on its own, a step at a time; once pushed, the fluid runs until it settles
-    if (!step(dt)) run('dye', dye.w, { V: vel.r, S: dye.r, vt: [0, 0], dt: 0, back: 1 - Math.exp(-dt * .3), t, asp: W / H, seed }), dye.swap();
+    if (!step(dt)) run('dye', dye.w, { V: vel.r, S: dye.r, vt: [0, 0], px: [W, H], amb: AMB, dt, back: 1 - Math.exp(-dt * .3), t, asp: W / H, seed }), dye.swap();
     run('show', null, { S: dye.r, st: [1 / cv.width, 1 / cv.height] });
     settle(dt);
   }

@@ -295,6 +295,9 @@ p code,li code,.ma code,.mu code,.done code,.tile code,.hint code{font-size:.88e
 .tin input::placeholder{color:#5f5970}
 .xt{flex:1;min-height:0;padding:10px 0 4px 14px}
 .chg{flex:1;min-height:0;overflow:auto;padding:24px}
+/* a session whose terminal is gone */
+.tend{flex:1;min-height:0;display:grid;place-items:center}
+.tend .btn{margin-top:4px}
 .chh{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:16px}
 .chh>div{flex:1 1 300px}
 .chh h2{font-size:14px;font-weight:700;margin:0}

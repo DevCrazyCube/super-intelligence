@@ -51,7 +51,8 @@ carries on across restarts until you start a new one. Paste a screenshot into it
 
 <img src="docs/paint-dark.webp" alt="A pointer drawn through SI's box in a figure of eight: the pink and violet paint swirls after it, a quick swipe pushes it back the other way, and it slowly settles into marble again while SI floats above" width="100%">
 
-SI's box is filled with a marbled paint in SI's colours, a small fluid simulation that your cursor pushes around.
+SI's box is filled with a marbled paint in SI's colours. It flows slowly by itself, and your cursor pushes it around
+like thick wet paint.
 A session's reply box has the same paint.
 
 ## Sessions
@@ -226,7 +227,9 @@ checkout in `~/.agents/worktrees`, on a new branch named `agent/…`, and you me
 happy with it; SI leaves the worktree and the branch for you to remove. Untick it to work in the project folder
 itself.
 
-**Closing SI** quits the app, but the sessions keep running in tmux; open SI again and they are all back. SI marks
+**Closing SI** quits the app, but the sessions keep running in tmux; open SI again and they are all back. A restart
+of the computer does end them: open one and press Resume, or just write to it, and Claude Code or Codex picks the
+same conversation back up. SI marks
 a waiting session while it is open; it doesn't send desktop notifications. SI's own agent only uses your Claude
 Code plan when you ask it something.
 

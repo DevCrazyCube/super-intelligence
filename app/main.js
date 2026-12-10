@@ -475,11 +475,30 @@ ipcMain.handle('tmux:send', async (_e, name, text, enter = true) => {
     const b = 'si-paste-' + Date.now().toString(36);
     const l = await runIn('tmux', ['load-buffer', '-b', b, '-'], text.replace(/\r\n?/g, '\n')); if (l.code) return { error: (l.err || '').trim() || "Couldn't send that." };
     await run('tmux', ['paste-buffer', '-p', '-d', '-b', b, '-t', t]);
-    await new Promise(r => setTimeout(r, 120));
   } else if (text) { const r = await run('tmux', ['send-keys', '-t', t, '-l', '--', text]); if (r.code) return { error: (r.err || '').trim() || "Couldn't send that." } }
-  if (enter) await run('tmux', ['send-keys', '-t', t, 'Enter']);
+  if (enter) {
+    // an agent can take a fast burst of keys for a paste and swallow an Enter that follows it at once: give it a
+    // moment, and if the words are still sitting in its input line afterwards, press Enter once more
+    if (text) await sleep(180);
+    await run('tmux', ['send-keys', '-t', t, 'Enter']);
+    if (text && await stillTyped(t, text)) await run('tmux', ['send-keys', '-t', t, 'Enter']);
+  }
   tmKick(1200); return { ok: true };
 });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// the input line of Claude Code and Codex: their prompt mark, then a no-break space
+const INPUT = /^\s*[❯›>]\u00a0/;
+async function stillTyped(t, text) {
+  const end = text.replace(/\s+/g, ' ').trim().slice(-24);
+  for (const ms of [350, 500]) {
+    await sleep(ms);
+    const r = await run('tmux', ['capture-pane', '-p', '-J', '-t', t]); if (r.code) return false;
+    const L = r.out.split('\n').filter(l => l.trim()).slice(-8), i = L.findIndex(l => INPUT.test(l));
+    if (i < 0) return false;
+    if (!L.slice(i).join(' ').replace(/\s+/g, ' ').includes(end)) return false;
+  }
+  return true;
+}
 ipcMain.handle('tmux:keys', async (_e, name, key) => { if (!TNAME.test(name || '') || !/^[\w-]{1,12}$/.test(key || '')) return err('Bad key'); await run('tmux', ['send-keys', '-t', `=${name}:`, key]); tmKick(800); return { ok: true } });
 ipcMain.handle('tmux:kill', async (_e, name) => { if (!TNAME.test(name || '')) return err('Bad session'); await run('tmux', ['kill-session', '-t', '=' + name]); tmKick(); return { ok: true } });
 // every tmux session, with the conversation a Claude Code or Codex one is running, so SI can find sessions it lost
