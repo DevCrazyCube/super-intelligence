@@ -221,21 +221,27 @@ terminal, with their normal permission prompts. An agent SI can't find is left o
 
 ### Arch Linux
 
-With `base-devel`, `git` and `python` installed:
+Download the package from the [latest release](https://github.com/DevCrazyCube/super-intelligence/releases/latest) and install it:
 
 ```sh
-git clone https://github.com/DevCrazyCube/super-intelligence
-cd super-intelligence
-sh scripts/dist.sh
-mkdir -p /tmp/si-pkg && cp packaging/aur/PKGBUILD build/si-*.tar.gz /tmp/si-pkg/
-cd /tmp/si-pkg && makepkg -si
+curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.2.0/si-0.2.0-1-any.pkg.tar.zst
+sudo pacman -U si-0.2.0-1-any.pkg.tar.zst
 ```
 
-`makepkg -si` installs what SI depends on (`electron42` and `tmux` come from Arch's own repositories) and then SI
-itself: the app in `/usr/lib/si`, the `si` command, and SI in your app launcher. SI is not on the AUR yet.
+pacman installs what SI depends on (`electron42` and `tmux` come from Arch's own repositories) and then SI itself:
+the app in `/usr/lib/si`, the `si` command, and SI in your app launcher.
 
-To update, run `git pull` in the clone and the last three lines again. To remove SI, `sudo pacman -R si`; your
-sessions keep running and `~/.agents` stays.
+To build the package yourself instead, the release has its `PKGBUILD`, which builds SI from the tagged source:
+
+```sh
+mkdir si && cd si
+curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.2.0/PKGBUILD
+makepkg -si
+```
+
+SI is not on the AUR yet. To update, install the newer release the same way. To remove SI, `sudo pacman -R si`;
+your sessions keep running and `~/.agents` stays. To package unreleased changes from a clone, see
+[docs/development.md](docs/development.md#build-the-arch-package).
 
 ### From source
 
