@@ -38,7 +38,7 @@
   console.log(`si:rec answer-dark ${box(r, 24)}`); await w(1400);
   $('.ask .aopt').click();
   await until(() => !$('.ask .aopt'), 6000);
-  await until(() => /12 physics tests pass/.test($('#col').textContent), 9000); await w(1600);
+  await until(() => /12 physics tests pass/.test($('#main .col').textContent), 9000); await w(1600);
   console.log('si:rec'); await w(400);
   return 'done';
 })()

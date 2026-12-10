@@ -113,6 +113,14 @@ svg.defs{position:absolute;width:0;height:0;overflow:hidden}
 .srow>*{grid-area:1/1;min-width:0}
 .srow>.sm{justify-self:end;align-self:center;position:relative;z-index:2;width:26px;height:26px;margin-right:4px;border-radius:6px;opacity:0;pointer-events:none}
 .srow:hover>.nr{background:var(--hov);color:var(--ink)}
+#slist .nr{user-select:none;-webkit-user-drag:none}
+.grow>.nr>.ic{width:16px;height:16px;color:var(--ink3)}
+/* dragging a session: the row lifts, the row under it is where it lands */
+.srow.lifted>.nr{opacity:.4}
+#slist .srow.drop>.nr{position:relative;background:var(--sel);color:var(--ink)}
+#slist .srow.drop>.nr::after{content:'';position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;background:var(--uc);background-size:200% 100%;animation:flow 3s linear infinite;pointer-events:none;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+#slist.drop{background:var(--sel);border-radius:var(--r2)}
+.sgh .lg,.sgh .ic{width:18px;height:18px;flex:none}
 .srow>.sm:hover,.srow.open>.sm{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
 .srow:is(:hover,:focus-within,.open)>.sm{opacity:1;pointer-events:auto}
 .srow:is(:hover,:focus-within,.open)>.nr{padding-right:34px}
@@ -165,8 +173,8 @@ a.row:hover{background:var(--hov)}
 .btn.gh{border-color:transparent;background:transparent;color:var(--ink2)}
 .btn.gh:hover{background:var(--hov);color:var(--ink)}
 .btn.dan{color:var(--del)}
-.btn.pri.dan{background:var(--del);border-color:var(--del);color:var(--onink)}
-.btn.pri.dan:hover{background:color-mix(in srgb,var(--del) 86%,var(--bg))}
+.btn.pri.dan{--dan:light-dark(#b42339,#d33645);background:var(--dan);border-color:var(--dan);color:#fff}
+.btn.pri.dan:hover{background:color-mix(in srgb,var(--dan) 88%,#000)}
 .btn[disabled]{opacity:.5;pointer-events:none}
 .ib{width:32px;height:32px;display:grid;place-items:center;border:0;background:none;border-radius:var(--r);color:var(--ink3);flex:none}
 .ib:hover{background:var(--hov);color:var(--ink)}
@@ -249,12 +257,32 @@ p code,li code,.ma code,.mu code,.done code,.tile code,.hint code{font-size:.88e
 .menu .mi,.ctx .mi{color:var(--del)}
 .menu .mi .ic,.ctx .mi .ic{color:var(--del)}
 .sbody{flex:1;min-height:0;display:flex;flex-direction:column}
+/* a group: its sessions tiled side by side with small gaps, Hyprland-style; the pane you're in has the lighter edge */
+.grp{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:8px;padding:8px}
+.grp.n3>.pane:first-child{grid-row:span 2}
+.grp>.pane{container-type:inline-size;min-width:0;min-height:0;border:1px solid var(--line);border-radius:var(--r2);overflow:hidden;background:color-mix(in srgb,var(--surf) 30%,transparent);transition:border-color .35s var(--ease)}
+.grp>.pane.on{border-color:color-mix(in srgb,var(--ink) 26%,transparent)}
+.grp .shd{min-height:50px;padding:6px 6px 6px 16px;gap:6px 10px}
+.grp .tt{flex-basis:150px}
+.grp .tt b{cursor:grab}
+.grp>.pane.lifted{opacity:.6}
+.grp .log{padding:20px 16px 12px}
+.grp .comp{padding:0 12px 12px}
+.grp .term{margin:8px}
+.grp .chg{padding:16px}
+@container (max-width:540px){.shd .seg .tl{display:none}.shd .tt small{display:none}}
+@media (max-width:760px){.grp{grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(420px,1fr);overflow:auto}.grp.n3>.pane:first-child{grid-row:auto}}
 .log{flex:1;overflow:auto;padding:32px 24px 16px}
 .col{max-width:720px;min-width:0;margin:0 auto;display:flex;flex-direction:column;gap:18px}
 /* a long path or link breaks wherever it must, so it never widens the conversation; code blocks scroll on their own */
 .mu,.ma,.done{overflow-wrap:anywhere}
 .mu{align-self:flex-end;max-width:85%;background:var(--sunk);border-radius:16px;padding:10px 16px;font-size:16px;line-height:1.55;white-space:pre-wrap}
 .mu p,.ma p{margin:0 0 10px}
+/* sent, but not taken in by the agent yet */
+.mu.q{opacity:.6}
+.mu.q.bad{opacity:1}
+.qn{align-self:flex-end;margin-top:-12px;font-size:12.5px;color:var(--ink3)}
+.qn b{font-weight:700;color:var(--del)}
 .mu p:last-child,.ma p:last-child{margin:0}
 .ma{font-size:16px;line-height:1.65}
 .ma ul{margin:0 0 10px;padding-left:22px}

@@ -364,6 +364,16 @@ const TX = new Map(), RES = new Map();
 function txParse(agent, o, msgs) {
   if (agent === 'claude') {
     if (o.isMeta || o.isSidechain) return;
+    if (o.type === 'attachment') {
+      // what you typed while it worked: Claude Code queues it and hands it over mid-turn, written as an attachment
+      // rather than a message of yours
+      const a = o.attachment || {};
+      if (a.type === 'queued_command' && !a.isMeta && (a.origin ? a.origin.kind === 'human' : a.commandMode === 'prompt')) {
+        const x = typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.filter(b => b && b.type === 'text').map(b => b.text).join('\n') : '';
+        if (x.trim()) msgs.push({ r: 'u', x });
+      }
+      return;
+    }
     const c = o.message && o.message.content;
     if (o.type === 'user') {
       // Claude Code writes a stop, and a background task finishing, as user messages; show them as notes instead

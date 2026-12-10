@@ -79,13 +79,18 @@ A session's reply box has the same paint.
 Each session has a Chat, a Terminal and a Changes tab (Gemini CLI and shells: Terminal and Changes). The chat is
 read from the agent's own transcript, so it is what the agent actually did: messages in full, and tool calls folded
 into one line (*Read 2 files, searched once*) that opens to show them. Replies go to the agent's terminal. The paperclip attaches files and folders from the file
-manager, and `/` suggests the agent's own commands (`/compact`, `/model` and the rest).
+manager, and `/` suggests the agent's own commands (`/compact`, `/model` and the rest). A reply sent while the agent
+is still working shows in the chat straight away, marked *Queued*, until the agent takes it in.
 
 In the Terminal tab the wheel scrolls back through the session's history. Ctrl+Shift+C and Ctrl+Shift+V copy and
 paste, and Ctrl+C copies when text is selected. Ctrl+V still goes to the agent, so Claude Code can paste a screenshot.
 
 Right-click a session in the sidebar, or use its ⋯ button, to rename it (F2) or delete it (Del): deleting ends its
 tmux session and takes it off the list, while the agent's conversation stays on disk for Resume.
+
+Drag one session onto another in the sidebar to put them side by side: up to four sessions tile in one page, each
+with its own chat, terminal and changes. The group is one entry in the sidebar. Drag a session out by its title, or
+choose Ungroup from the group's ⋯ menu, to split it again.
 
 ### Answering from the chat
 

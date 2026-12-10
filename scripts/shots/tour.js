@@ -38,7 +38,7 @@ The others are fine:
     MAIN.shown = false;
 
     await open(sess('Add a dark mode to Settings'), 'chat'); await shot(`session-${theme}`);
-    await open(sess('Add a dark mode to Settings'), 'changes'); await until(() => $('#chg') && !$('#chg .empty'));
+    await open(sess('Add a dark mode to Settings'), 'changes'); await until(() => $('#main .chg') && !$('#main .chg .empty'));
     await shot(`changes-${theme}`, 900);
     await open(sess('Fix the collision bug'), 'chat'); await shot(`ask-${theme}`);
     await open(sess('Export notes to Markdown'), 'chat'); await shot(`codex-${theme}`);

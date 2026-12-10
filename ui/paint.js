@@ -160,7 +160,7 @@ void main() { vec3 c = texture(S, uv).rgb; vec2 g = vec2(l(vec2(st.x, 0)) - l(-v
   }
   function frame(now) {
     requestAnimationFrame(frame);
-    const host = document.getElementById('mf') || document.querySelector('.cbox');
+    const host = document.getElementById('mf') || document.querySelector('.pane.on .cbox') || document.querySelector('.cbox');
     if (!host) { prev = null; return }
     if (cv.parentNode !== host) host.prepend(cv);
     if (document.hidden) return;
