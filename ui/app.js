@@ -386,9 +386,9 @@ function chgHTML(s){const f=s.files;if(s.real&&s.diffing)return '<div class="emp
   return `<div class="chh"><div><h2>${f.length} file${f.length>1?'s':''} changed <span class="pl num">+${a}</span> <span class="mi num">−${d}</span></h2><p class="sub">${s.real?`Uncommitted changes in ${esc(s.cwd||PJ[s.p].path)}. Commit from the terminal.`:s.merged?esc(s.merged):s.wt?`On <code>${esc(s.br)}</code> in its own worktree. Main is untouched until you merge.`:`Edited in ${esc(PJ[s.p].path)} on <code>${esc(s.br)}</code>, not committed yet.`}</p></div>${acts}</div>
 <div class="cgrid"><div class="fl">${f.map((x,i)=>`<button class="fb${x===sel?' on':''}" data-a="file" data-v="${i}"><span>${esc(x.n)}</span><span class="num"><span class="pl">+${x.a}</span> <span class="mi">−${x.d}</span></span></button>`).join('')}</div>
 <div class="diff"><div class="dh"><span class="mono">${esc(sel.n)}</span><span>${sel.isNew?'New file':''}</span></div>${(sel.diff||['@@ Too large to preview here @@']).map(l=>`<div class="ln ${{'+':'a','-':'d','@':'h'}[l[0]]||''}">${esc(l)}</div>`).join('')}</div></div>`}
-function setTab(s){if(s.ag==='shell'&&s.tab==='chat')s.tab='term';s._nc=0;termLeft();const sb=pq(s,'.sbody');if(!sb)return;sb.innerHTML=s.tab==='chat'?`<div class="log"><div class="col"></div></div>${comp(s)}`:s.tab==='term'?termHTML(s):'<div class="chg"></div>';
+function setTab(s,still){if(s.ag==='shell'&&s.tab==='chat')s.tab='term';s._nc=0;termLeft();const sb=pq(s,'.sbody');if(!sb)return;sb.innerHTML=s.tab==='chat'?`<div class="log"><div class="col"></div></div>${comp(s)}`:s.tab==='term'?termHTML(s):'<div class="chg"></div>';
   if(s.real&&s.tab==='term')attachTerm(s);if(s.real&&s.tab==='changes')loadDiff(s);if(s.real&&s.tab==='chat')pollTranscript(s);
-  paintSession(s);M.fade(sb,.3);if(s.tab==='chat'){const l=sb.querySelector('.log');l.scrollTop=l.scrollHeight;size(sb.querySelector('.ci'))}else if(s.tab==='term'&&!s.real){const o=sb.querySelector('.tout');o.scrollTop=o.scrollHeight}}
+  paintSession(s);if(!still)M.fade(sb,.3);if(s.tab==='chat'){const l=sb.querySelector('.log');l.scrollTop=l.scrollHeight;size(sb.querySelector('.ci'))}else if(s.tab==='term'&&!s.real){const o=sb.querySelector('.tout');o.scrollTop=o.scrollHeight}}
 function paintSession(s){const pn=paneOf(s);if(!pn)return;const h=pn.querySelector('.shd');h.innerHTML=shd(s);M.segs(h);const q=c=>pn.querySelector(c);
   if(s.tab==='chat'){const log=q('.log');if(!log)return;const nb=log.scrollHeight-log.scrollTop-log.clientHeight<90;const add=paintChat(q('.col'),s);if(add&&add.length&&s._nc)M.items(add.flatMap(e=>[...e.children]),{y:12,stagger:.07,max:6,d:.6});s._nc=1;if(nb)log.scrollTop=log.scrollHeight;
     const b=q('.comp .send');const busy=s.busy&&!s.real;b.dataset.a=busy?'stop':'send';b.innerHTML=ic(busy?'stop':'send');b.setAttribute('aria-label',busy?'Stop':'Send');
@@ -398,13 +398,17 @@ function paintSession(s){const pn=paneOf(s);if(!pn)return;const h=pn.querySelect
   else if(s.tab==='changes'){const c=q('.chg');if(c)c.innerHTML=chgHTML(s)}}
 function liveUpd(s,m){const pn=paneOf(s);if(pn){if(s.tab==='chat'){const e=pn.querySelector('.live'),log=pn.querySelector('.log');if(e){const nb=log.scrollHeight-log.scrollTop-log.clientHeight<90;e.innerHTML=md(m.x)+'<span class="caret"></span>';if(nb)log.scrollTop=log.scrollHeight}}else if(s.tab==='term')paintSession(s)}}
 function paint(){side();const r=R();if(r.v==='s')shown().forEach(paintSession);else if((r.v==='files'||r.v==='project')&&$('#fmi'))$('#fmi').innerHTML=infoH()}
-const paneH=(s,on)=>`<div class="sv pane${on?' on':''}" data-sid="${s.id}"><div class="shd"></div><div class="sbody"></div></div>`;
+const paneH=(s,on,g)=>`<div class="sv pane${on?' on':''}" data-sid="${s.id}"><div class="shd"></div><div class="sbody"></div>${g?'<i class="edge glow" aria-hidden="true"></i>':''}</div>`;
 function view(){const r=R();closePicker();sgClose();termLeft();if(r.v!=='home')MAIN.shown=false;if(r.v!=='files'&&r.v!=='project')fm.pick=null;const full=r.v==='s'||r.v==='files'||r.v==='project';main.classList.toggle('full',full);S.forEach(x=>x.menu=false);hideCtx();if(G)G.killTweensOf(main.querySelectorAll('*'));
+  // the sessions on screen before: drawn again, they stay put and only what's new fades in. A whole group fading in
+  // from nothing whenever a pane left or joined flashed the wallpaper through
+  const was=new Set([...main.querySelectorAll('.pane[data-sid]')].map(p=>p.dataset.sid));
   if(r.v==='s'){if(r.g&&location.hash.startsWith('#session-')){r.g.focus=r.s.id;history.replaceState(null,'','#group-'+r.g.id)}
-    const L3=r.g?r.g.ids.map(i=>SS[i]).filter(Boolean):[r.s];main.innerHTML=r.g?`<div class="grp n${L3.length}">${L3.map(s=>paneH(s,s===r.s)).join('')}</div>`:paneH(r.s,true);L3.forEach(setTab)}
+    const L3=r.g?r.g.ids.map(i=>SS[i]).filter(Boolean):[r.s];main.innerHTML=r.g?`<div class="grp n${L3.length}">${L3.map(s=>paneH(s,s===r.s,1)).join('')}</div>`:paneH(r.s,true);L3.forEach(s=>setTab(s,was.has(s.id)))}
   else if(r.v==='project'){const p=r.p;main.innerHTML='';(async()=>{const n=p.node||await resolvePath(p.path);if(n){p.node=n;if(fm.cur!==n){fm.back.push(fm.cur);fm.fwd=[]}fm.cur=n;fm.sel.clear();if(APP)await ensure(n,true)}main.innerHTML=fmH();M.fade(main.firstElementChild,.3);M.segs(main);M.items($('#fmv').querySelectorAll('.it,.dr'));side()})();return}
   else{st.edit=false;main.innerHTML=V[r.v](r);main.scrollTop=0;if(r.v==='files'&&APP&&fm.cur.c===undefined)fmGo(fm.cur,'keep');if(r.v==='home')size($('#mq'),240)}
-  const f=main.firstElementChild;if(r.v==='s'||r.v==='files')M.fade(f,.3);else M.page(f);if(r.v==='files')M.items($('#fmv')?.querySelectorAll('.it,.dr')||[]);side();requestAnimationFrame(()=>{M.segs(main);dispatchEvent(new Event('buddy:layout'))})}
+  const f=main.firstElementChild,ps=r.v==='s'?[...main.querySelectorAll('.pane[data-sid]')]:[];
+  if(ps.some(p=>was.has(p.dataset.sid)))ps.forEach(p=>{if(!was.has(p.dataset.sid))M.fade(p,.3)});else if(r.v==='s'||r.v==='files')M.fade(f,.3);else M.page(f);if(r.v==='files')M.items($('#fmv')?.querySelectorAll('.it,.dr')||[]);side();requestAnimationFrame(()=>{M.segs(main);dispatchEvent(new Event('buddy:layout'))})}
 
 /* scripted engine for the preview */
 const later=(s,fn,ms)=>{s.tm=setTimeout(fn,ms)};

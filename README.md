@@ -89,7 +89,8 @@ Right-click a session in the sidebar, or use its ⋯ button, to rename it (F2) o
 tmux session and takes it off the list, while the agent's conversation stays on disk for Resume.
 
 Drag one session onto another in the sidebar to put them side by side: up to four sessions tile in one page, each
-with its own chat, terminal and changes. The group is one entry in the sidebar. Drag a session out by its title, or
+with its own chat, terminal and changes. Each pane is edged with SI's rainbow, brightest on the one you're in, and
+every reply box in it has its own paint. The group is one entry in the sidebar. Drag a session out by its title, or
 choose Ungroup from the group's ⋯ menu, to split it again.
 
 ### Answering from the chat
