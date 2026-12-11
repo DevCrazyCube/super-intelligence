@@ -1,5 +1,6 @@
 # made by scripts/build.py and scripts/dist.sh
 /app/ui/
+/app/starter/
 /build/
 /prototype/
 *.pkg.tar.zst

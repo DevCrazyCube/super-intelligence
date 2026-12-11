@@ -1088,6 +1088,7 @@ async function hyprWindow(title) { const cl = await hj('clients'); return cl && 
 /* SI, the main agent: Claude Code in ~/.agents/si/main, told what it is and how to drive SI */
 const CTL = process.env.SI_CTL_SOCK || path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 'si-ctl.sock');
 const ctlCmd = () => __dirname === '/usr/lib/si' ? 'si' : `python3 -I ${path.join(__dirname, 'sictl.py')}`;
+const setupDeny = () => require('./setup').denyRules();
 const MAIN_MD = c => `# You are SI
 
 You are SI, the main agent of this computer's agent workspace (the SI app). The user talks to you from SI's Home screen.
@@ -1127,6 +1128,8 @@ each project. They're plain files; the user sees them on SI's Memory page and ca
 - Never keep secrets, tokens, passwords or keys, and nothing the code or git history already records.
 - When you save something, say so in one line: "Saved: you merge agent branches yourself."
 - Don't go looking for things to remember, and don't start runs for it. You learn while you work, or when the user tells you to.
+  The one exception is the first look: a message that starts with "First look at this computer" means the user chose
+  Look around in SI, so read what it lists and keep notes the way it says.
 
 ## What you can read
 
@@ -1135,6 +1138,8 @@ each project. They're plain files; the user sees them on SI's Memory page and ca
 - Skills: \`~/.agents/skills/\`, each with a SKILL.md, linked into \`~/.claude/skills\` and \`~/.codex/skills\`.
 - Shared agent instructions: \`~/.agents/AGENTS.md\`.
 - Projects are folders in the home folder.
+- Never open keys, passwords, tokens, \`.env\` files, SSH or GnuPG folders, browser profiles, mail, or the agents' sign-in
+  files. Your settings block them; don't get around that with other commands.
 
 ## How to answer
 
@@ -1152,6 +1157,8 @@ ipcMain.handle('main:prep', async (_e, sid) => {
     const set = path.join(cl, 'settings.json'), allow = [`Bash(${ctlCmd()}:*)`, 'Bash(tmux capture-pane:*)', 'Bash(tmux list-sessions:*)', 'Bash(ls:*)', 'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git diff:*)', 'Read', 'Glob', 'Grep'];
     let s = {}; try { s = JSON.parse(await fsp.readFile(set, 'utf8')) } catch {}
     s.permissions = s.permissions || {}; s.permissions.allow = [...new Set([...(s.permissions.allow || []), ...allow])];
+    // the places SI never reads (app/setup.js), closed to its agent too, whatever a conversation asks of it
+    s.permissions.deny = [...new Set([...(s.permissions.deny || []), ...setupDeny()])];
     await fsp.writeFile(set, JSON.stringify(s, null, 2) + '\n');
     const has = !!(sid && /^[\w-]+$/.test(sid) && await exists(path.join(HOME, '.claude', 'projects', dir.replace(/[^a-zA-Z0-9]/g, '-'), sid + '.jsonl')));
     return { cwd: dir, has };
@@ -1227,6 +1234,8 @@ remote.setup({
 });
 // connectors and scheduled sessions: app/autohost.js
 require('./autohost')({ HOME, run, which, spawn, tenv, getWin: () => win });
+// SI's first look and its starter pack: app/setup.js
+require('./setup').host({ ipcMain, HOME, run, which, tenv, dir: __dirname });
 
 /* SI on the desktop: a small window that stays where you put it (drag it anywhere); only its eyes follow the cursor.
    Click it and it flies to the middle of the screen, where a launcher-style popup opens with SI's chat box, and a way

@@ -1,0 +1,9 @@
+{
+  "title": "Bookshelf",
+  "milestones": [
+    { "id": "M0", "name": "Skeleton", "demo": "`npm start` prints the version" },
+    { "id": "M1", "name": "Import", "demo": "the 500-book sample CSV lands in the database with every title intact" },
+    { "id": "M2", "name": "Search", "demo": "searching for `dune` on the sample data returns the right book" }
+  ],
+  "checks": ["tests", "lint"]
+}

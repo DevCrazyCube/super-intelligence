@@ -4,13 +4,36 @@
     agent.py idle <name> [args]   waits, and echoes what SI types into it. Like a busy agent it queues each message
                                   and takes it in a few seconds later, writing it to the conversation's transcript
                                   the way Claude Code (a queued_command) or Codex (a user message) does
-                                  A Claude Code whose first message asks for the morning briefing writes one
+                                  A Claude Code whose first message asks for the morning briefing writes one; one
+                                  asked for SI's first look takes it (first_look), and says so in $SI_CALLS
     agent.py menu <spec.json>     draws a permission menu: arrow keys move, Enter picks; a yes carries on with the
                                   turns in the spec's "then", added to the conversation a moment apart
 """
-import json, os, re, sys, termios, threading, time, tty
+import json, os, re, shlex, subprocess, sys, termios, threading, time, tty
 
 TAKE_IN = 5  # seconds a message waits in the queue
+FIRST_LOOK = 'First look at this computer.'  # how SI's first look begins (app/setup.js)
+SICTL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'app', 'sictl.py')
+
+def record(o):
+    f = os.environ.get('SI_CALLS')
+    if f:
+        with open(f, 'a') as out: out.write(json.dumps({**o, 't': time.time()}) + '\n')
+
+def rows(path, tag='b'):
+    """Writing a Claude Code conversation: put(rows), and tool(n, name, input, result) for a tool call and its result."""
+    sid, n = os.path.basename(path)[:-6], [0]
+    def row(kind, content):
+        n[0] += 1
+        return {'type': kind, 'uuid': f'{sid[:8]}-b{n[0]}', 'sessionId': sid, 'cwd': os.getcwd(), 'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime()), 'message': {'role': kind, 'content': content}}
+    def put(*rs):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'a') as f:
+            for r in rs: f.write(json.dumps(r) + '\n')
+    def tool(i, name, inp, result, pause=0.4):
+        put(row('assistant', [{'type': 'tool_use', 'id': f'toolu_{tag}{i}', 'name': name, 'input': inp}]), row('user', [{'type': 'tool_result', 'tool_use_id': f'toolu_{tag}{i}', 'content': result}]))
+        time.sleep(pause)
+    return row, put, tool
 
 def transcript(name, args):
     """The conversation this stand-in belongs to: the session id SI passed, or else the newest one in this folder."""
@@ -62,17 +85,7 @@ def status():
 def briefing(path, prompt):
     """A morning briefing the way SI's agent writes one: it reads the sessions with si status (and, here, makes up what
     Sentry, GitHub and the calendar said), then answers with a tag at the end of each line there's something to do about."""
-    sid, n = os.path.basename(path)[:-6], [0]
-    def row(kind, content):
-        n[0] += 1
-        return {'type': kind, 'uuid': f'{sid[:8]}-b{n[0]}', 'sessionId': sid, 'cwd': os.getcwd(), 'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime()), 'message': {'role': kind, 'content': content}}
-    def put(*rows):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'a') as f:
-            for r in rows: f.write(json.dumps(r) + '\n')
-    def tool(i, name, inp, result):
-        put(row('assistant', [{'type': 'tool_use', 'id': f'toolu_b{i}', 'name': name, 'input': inp}]), row('user', [{'type': 'tool_result', 'tool_use_id': f'toolu_b{i}', 'content': result}]))
-        time.sleep(0.4)
+    row, put, tool = rows(path)
     put(row('user', prompt)); time.sleep(0.6)
     st = [x for x in (status() or []) if x.get('title') != 'Morning briefing']
     tool(1, 'Bash', {'command': 'si status', 'description': 'See every session'}, f'{len(st)} sessions')
@@ -90,13 +103,69 @@ def briefing(path, prompt):
     put(row('assistant', [{'type': 'text', 'text': '\n'.join(out)}]))
     print('\n'.join(out), flush=True)
 
+def first_look(path, prompt):
+    """SI's first look, the way its agent takes one: it reads the list SI made of what's on the computer, recalls what it
+    knows, reads the READMEs and notes the list names (those and nothing else), keeps what it learned with the real
+    si remember, and answers. What it was asked goes into $SI_CALLS, so the checks can see it."""
+    record({'cmd': 'first-look', 'prompt': prompt})
+    row, put, tool = rows(path, 'f')
+    put(row('user', prompt)); time.sleep(0.8)
+    m = re.search(r'Read (\S+inventory\.json)', prompt)
+    inv = json.load(open(m.group(1)))
+    k = [0]
+    def step(name, inp, result):
+        k[0] += 1; tool(k[0], name, inp, result, 0.3)
+    step('Read', {'file_path': m.group(1)}, f"{len(inv['projects'])} projects, {len(inv['notes'])} notes")
+    si = lambda *a: subprocess.run([sys.executable, '-I', SICTL, *a], capture_output=True, text=True)
+    step('Bash', {'command': 'si recall', 'description': 'What SI already knows'}, si('recall').stdout)
+    for p in inv['projects'][:4]:
+        if p.get('readme'): step('Read', {'file_path': p['readme']}, ''.join(open(p['readme']).readlines()[:150]))
+    for nt in inv['notes'][:3]: step('Read', {'file_path': nt['path']}, ''.join(open(nt['path']).readlines()[:150]))
+    and_ = lambda L: ', '.join(L[:-1]) + ' and ' + L[-1] if len(L) > 1 else (L[0] if L else '')
+    s, facts, langs = inv['system'], [], {}
+    for p in inv['projects']:
+        for i, l in enumerate(p.get('languages', [])[:3]): langs[l] = langs.get(l, 0) + 3 - i
+    top = sorted(langs, key=lambda l: -langs[l])[:3]
+    if s.get('os'): facts.append((None, f"Works on {s['os']}{' with ' + s['desktop'] if s.get('desktop') else ''}, in {s.get('shell') or 'the shell'}."))
+    if top: facts.append((None, f'Writes mostly {and_(top)}.'))
+    if s.get('editors'): facts.append((None, f"Edits code in {and_(s['editors'])}."))
+    if inv.get('vaults'): facts.append((None, f"Keeps notes in an Obsidian vault in ~/{os.path.relpath(inv['vaults'][0]['path'], inv['home'])}."))
+    for p in inv['projects'][:4]:
+        name = os.path.basename(p['path'])
+        if not p.get('readme'): continue
+        lines = [l.strip() for l in open(p['readme']).read().split('\n')]
+        what = next((l for l in lines if l and not l.startswith(('#', '!', '[', '|', '`', '-', '<'))), '')
+        if what: facts.append((name, what.split('. ')[0].rstrip('.') + '.'))
+        if p.get('languages'): facts.append((name, f"Written in {and_(p['languages'][:3])}."))
+    kept = 0
+    for proj, fact in facts:
+        a = (['--project', proj] if proj else []) + ['--from', 'First look', fact]
+        r = si('remember', *a); kept += r.returncode == 0
+        step('Bash', {'command': 'si remember ' + ' '.join(shlex.quote(x) for x in a), 'description': 'Keep what I learned'}, (r.stdout or r.stderr).strip())
+    names = [os.path.basename(p['path']) for p in inv['projects'][:4]]
+    say = (f"You build {and_(names)} here, mostly in {and_(top) or 'a few languages'}, on {s.get('os') or 'Linux'}.\n\n"
+           f"I kept {kept} notes: about you, and what each project is and what it's written in. They're all on the Memory page, to change or delete.")
+    put(row('assistant', [{'type': 'text', 'text': say}]))
+    print(say, flush=True)
+
 def idle(name, args=()):
     print(f'{name} (stand-in for the README pictures)\n', flush=True)
     path = transcript(name, list(args))
     if name == 'claude' and path and args and 'morning briefing' in args[0].lower():
         threading.Thread(target=briefing, args=(path, args[0]), daemon=True).start()
+    if name == 'claude' and path and args and args[-1].startswith(FIRST_LOOK):
+        threading.Thread(target=first_look, args=(path, args[-1]), daemon=True).start()
+    # typed in later: a paste of several lines, which arrive one by one; the look starts once they stop coming
+    look = {'buf': None, 't': None}
+    def go():
+        b, look['buf'] = look['buf'], None
+        if b: threading.Thread(target=first_look, args=(path, '\n'.join(b)), daemon=True).start()
     for line in sys.stdin:
         text = line.rstrip('\n')
+        if name == 'claude' and path and (look['buf'] is not None or text.startswith(FIRST_LOOK)):
+            look['buf'] = (look['buf'] or []) + [text]
+            if look['t']: look['t'].cancel()
+            look['t'] = threading.Timer(0.8, go); look['t'].start(); continue
         if not path: print(f'> {text.strip()}', flush=True); continue
         print(f'  queued: {text.strip()}', flush=True)
         threading.Timer(TAKE_IN, take_in, (name, path, text)).start()

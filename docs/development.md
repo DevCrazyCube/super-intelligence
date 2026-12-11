@@ -12,12 +12,15 @@
 | `ui/motion.js` | GSAP motion helpers |
 | `ui/auto.js`, `ui/auto.css` | Connectors, sessions on a schedule and the morning briefing in SI's chat; `app.js` calls in at a few marked places |
 | `ui/ai.js` | AIs: the AI section in Agents, Add AI, and the AI field in New session, with the providers' logos; `app.js` calls in at a few marked places |
+| `ui/setup.js` | SI's first look: its question as the first message in SI's chat, the Memory page's Look around, and what the look did |
 | `ui/vendor/` | GSAP, three.js, xterm.js and the Figtree and JetBrains Mono fonts, each with its license |
 | `app/main.js` | The Electron main process: files, git, trash, tmux, transcripts, SI's control socket, the desktop window, Hyprland |
 | `app/preload.js` | The `window.si` bridge between the page and the main process |
 | `app/connectors.js` | The connector list in `~/.agents/connectors.json`, written into each agent's settings with its own `mcp` command |
 | `app/automations.js` | Sessions on a schedule in `~/.agents/si/automations`, and their systemd user timers |
 | `app/autohost.js` | Builds both with the real system plugged in, and answers the page for them |
+| `app/setup.js` | The first look: the list of what's on the computer (`~/.agents/si/setup/inventory.json`, made without AI), the places SI never lists or reads (also its agent's Read deny rules), and installing the starter pack without replacing anything |
+| `starter/` | The starter pack: an `AGENTS.md` of working rules for every agent and general skills; see `starter/README.md`. The app gets it as `app/starter/` |
 | `app/sirun.py` | `si run <name>`: one run of a session on a schedule, with SI open or closed (standard library only) |
 | `app/ais.js` | AIs: the providers and the servers on this computer, as data; where SI keeps your AIs and their keys; how a session starts on one |
 | `app/aihost.js` | Builds it with Electron's `safeStorage` and the network plugged in, and answers the page for it |
@@ -27,9 +30,9 @@
 | `app/remote.js` | The phone's way in: `si rpc` joins the app on its control socket and makes the window's calls, served by the same handlers |
 | `app/phones.js` | Pairing a phone, pings to it through ntfy.sh, and keeping the computer awake while agents work |
 | `phone/` | The Android app (Flutter): SI's own page in a WebView, reaching the computer over SSH; see `phone/README.md` |
-| `app/ui/` | Made from `ui/` by `scripts/build.py`; not in the repository, don't edit it |
+| `app/ui/`, `app/starter/` | Made from `ui/` and `starter/` by `scripts/build.py`; not in the repository, don't edit them |
 | `packaging/` | The launcher, desktop entry, icon and the Arch `PKGBUILD` |
-| `scripts/build.py` | Copies `ui/` into `app/ui/` for the app, and into `phone/assets/ui/` for the phone (`build.py phone`) |
+| `scripts/build.py` | Copies `ui/` into `app/ui/` and `starter/` into `app/starter/` for the app, and `ui/` into `phone/assets/ui/` for the phone (`build.py phone`) |
 | `scripts/dist.sh` | Builds the app and packs `build/si-<version>.tar.gz`, the source the `PKGBUILD` installs |
 | `scripts/shots/` | Makes the README's pictures and recordings (see below) |
 
@@ -166,6 +169,10 @@ morning briefing run for real by Run now, through `si run`, to SI's chat, its bu
 node scripts/shots/ai_unit.mjs                       # ais.js, airun.py and the phone's refusals, no Electron
 SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/ai.sh   # AIs from end to end
 SI_SHOTS_KEYRING=1 SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/ai.sh   # the same, with a keyring
+node scripts/shots/setup_unit.mjs                 # app/setup.js, no Electron
+SI_WORLD=fresh SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/firstlook.js scripts/shots/firstlook2.js
+SI_WORLD=fresh SI_SIGNED_OUT=1 SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/firstlook-out.js
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/firstlook-had.js
 ```
 
 AIs reach providers and model servers and hand keys to agents, so their checks use only stand-ins and made-up keys
@@ -182,6 +189,20 @@ and sockets in the test's folder; then the keys must be encrypted, and nowhere o
 
 A test run reaches no provider or model server unless `SI_AI_STUB` points it at the stand-in (`aistub.py`, which
 `take.sh` starts), and `SI_AI_RUN` moves the hand-over folder into the test's own folder.
+
+The first look reads the home folder, so its checks never see a real one. `setup_unit.mjs` builds a throwaway home
+with projects, notes, a vault, a network mount, a link out of the home folder, a repository whose config names a
+program for git to run, and the places SI must never read (SSH keys, an `.env`, a browser profile, mail, the agents'
+sign-ins, a password file), each holding the same made-up secret; it checks the caps, what's skipped, that the secret
+is nowhere in the list or the prompt, the deny rules, and installing the starter pack twice, beside a skill and an
+`AGENTS.md` of your own. `SI_WORLD=fresh` makes `take.sh`'s world the computer before SI (`world.py fresh`): no notes,
+sessions or SI conversation, with notes, a vault and the same never-read files. `firstlook.js` checks SI's question and
+Not now; `firstlook2.js`, after a restart, that it isn't asked again, then Look around from the Memory page, through to
+the stand-in agent (`agent.py` takes the look the way SI's agent would, reading only what the list names and keeping
+notes with the real `si remember`), and that the secret is in none of what SI or the agent wrote. `firstlook-out.js`
+is the same with Claude Code signed out (`clis.py` answers `claude auth status`); `firstlook-had.js` checks that
+someone who already has notes isn't asked. In a test run, `SI_OS_RELEASE` gives the list a made-up `/etc/os-release` and `SI_TOOLS_PATH` the only folders it looks
+for tools in, so it describes the made-up computer, not yours.
 
 In a test run (`SI_SHOT`) SI schedules only through `SI_SYSTEMCTL` into `SI_UNIT_DIR`, keeps notifications in
 `SI_NOTIFY_LOG` instead of showing them, and opens no browser; `take.sh` sets all three. `SI_RUN_SETTLE` and

@@ -13,6 +13,7 @@
 # made up, and SI_TEST_KEY_SHA256 lets the stand-in agents tell them apart without writing them down. Electron has no
 # keyring here, so it keeps keys as plain text (0600), as on a desktop without one; SI_SHOTS_KEYRING=1 gives it a
 # gnome-keyring of its own, on a D-Bus of its own, with its files and sockets in the temporary folder.
+# SI_WORLD=fresh makes it the computer before SI (world.py fresh): no sessions, notes or SI conversation.
 set -eu
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
@@ -20,7 +21,7 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/si-shots.XXXXXX")
 STUB_PID= DUR_PID=
 trap 'tmx kill-server 2>/dev/null || true; for p in $STUB_PID $DUR_PID; do kill "$p" 2>/dev/null || true; done; sleep 1; rm -rf "$W" 2>/dev/null || { sleep 2; rm -rf "$W"; }' EXIT
 python3 scripts/build.py app >/dev/null
-python3 scripts/shots/world.py "$W" >/dev/null
+python3 scripts/shots/world.py "$W" ${SI_WORLD:-} >/dev/null
 mkdir -p "$W/tmux" "$W/shots" "$W/stub"
 python3 -I scripts/shots/aistub.py "$W/stub" & STUB_PID=$!
 for _ in $(seq 50); do [ -s "$W/stub/stub.port" ] && break; sleep 0.1; done
@@ -33,6 +34,7 @@ sock=$(tmx start-server \; display -p '#{socket_path}' 2>/dev/null || true)
 case "$sock" in "$W"/*) ;; *) echo "tmux would not be isolated ($sock); stopping" >&2; exit 1 ;; esac
 
 A="python3 -I $ROOT/scripts/shots/agent.py"
+if [ "${SI_WORLD:-}" != fresh ]; then
 tmx new-session -d -s si-orb1 -x 132 -y 36 -c "$W/home/orbit" "$A idle claude"
 tmx set -g status off
 # what the stand-ins SI starts in tmux are asked to do goes into the same log as the rest (clis.py)
@@ -47,6 +49,7 @@ tmx send-keys -t si-dot1 -l "PS1='\[\e[38;5;141m\]~/dotfiles\[\e[0m\] \[\e[38;5;
 for c in 'git log --oneline --decorate --graph -6' 'git status -sb' 'ls -go --color=always hypr'; do
   tmx send-keys -t si-dot1 -l "$c"; tmx send-keys -t si-dot1 Enter; sleep 0.2
 done
+fi
 
 # SI itself, offscreen: an empty environment apart from the Wayland connection it draws through, so it can't reach
 # your SI profile (~/.config/SI), your compositor's controls or your tmux; everything it writes stays in the temporary folder
@@ -66,6 +69,7 @@ launch() { env -i HOME="$W/home" USER=sam PATH="$W/bin:/usr/bin" SHELL=/bin/bash
   SI_FPS="${SI_FPS:-15}" SI_TEST="$1" SI_CALLS="$W/calls.jsonl" SI_SYSTEMCTL="$W/bin/systemctl" SI_UNIT_DIR="$W/units" \
   SI_NOTIFY_LOG="$W/notify.jsonl" SI_NOTIFY_SEND="$W/bin/notify-send" SI_RUN_SETTLE=1 SI_RUN_WAIT=90 \
   SI_AI_STUB="$STUB" SI_AI_RUN="$W/run" \
+  SI_OS_RELEASE="$W/os-release" SI_TOOLS_PATH="$W/tools:$W/bin" SI_SIGNED_OUT="${SI_SIGNED_OUT:-}" XDG_CURRENT_DESKTOP=Hyprland \
   $KR /usr/lib/electron42/electron --ozone-platform=wayland --lang=en-US $KS app 2>&1 | grep -E '^(SI_TEST>|console>)' || true; }
 if [ -n "${SI_SHOTS_DURING:-}" ]; then python3 -I "$SI_SHOTS_DURING" "$W" & DUR_PID=$!; fi
 launch "${1:-scripts/shots/tour.js}"

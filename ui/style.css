@@ -323,6 +323,11 @@ p code,li code,.ma code,.mu code,.done code,.tile code,.hint code{font-size:.88e
 .opts{display:flex;flex-wrap:wrap;gap:8px}
 .done{display:flex;align-items:baseline;gap:8px;color:var(--ink3);font-size:14px}
 .done .ic{align-self:center;width:16px;height:16px}
+/* SI's first look: its question, the starter pack to go with it (ui/setup.js) */
+.flp{display:flex;align-items:flex-start;gap:6px;margin:4px 0 16px -6px;cursor:pointer}
+.flp .tg{margin-top:-4px}
+.flp b{display:block;font-size:14.5px;font-weight:600;line-height:1.5}
+.flp .hint{display:block;font-size:13.5px;line-height:1.5}
 .working{display:flex;align-items:center;gap:10px;color:var(--ink3)}
 .caret{display:inline-block;width:7px;height:15px;margin-left:1px;background:var(--ink);vertical-align:-2px}
 .comp{padding:0 24px 20px}

@@ -164,11 +164,12 @@ const briefShown=()=>{const sid=MAIN.sid||PREF.mainSid||null,B=PREF.briefs||{};r
 const briefUnseen=()=>briefShown().some(k=>!PREF.briefs[k].seen);
 // app.js's pollTranscript runs SI's conversation through here: the briefings go in at their places, and a reply to one
 // shows as what you wrote
-function briefMerge(msgs){const base=(msgs||[]).filter(m=>m.r!=='b').map(m=>{if(m.r!=='u'||!m.x?.startsWith(AU_HEAD))return m;const i=m.x.indexOf(AU_MARK);return i<0?m:{...m,x:m.x.slice(i+AU_MARK.length)}});
-  const L=briefShown();if(!L.length)return base;const B=PREF.briefs,out=base.slice(),tx=MAIN.tx;
+function briefMerge(msgs){const base=flBase(msgs||[]).filter(m=>m.r!=='b').map(m=>{if(m.r!=='u'||!m.x?.startsWith(AU_HEAD))return m;const i=m.x.indexOf(AU_MARK);return i<0?m:{...m,x:m.x.slice(i+AU_MARK.length)}});
+  const L=briefShown();if(!L.length)return flMerge(base);const B=PREF.briefs,out=base.slice(),tx=MAIN.tx;
   if(tx)for(const k of L)if(B[k].n==null&&!MAIN.wait){B[k].n=tx.length;savePrefs()}
   L.sort((a,b)=>(B[b].n??1e9)-(B[a].n??1e9)||AU.text[b].t-AU.text[a].t).forEach(k=>out.splice(Math.min(B[k].n??1e9,out.length),0,{r:'b',x:AU.text[k].text,b:{key:k,...AU.text[k]}}));
-  return out}
+  // and SI's first look, at its own place (ui/setup.js)
+  return flMerge(out)}
 // app.js's mainAsk: a reply to the briefing takes the briefing along, so SI knows what you're answering
 function briefWrap(full){const m=MAIN.msgs[MAIN.msgs.length-1];if(!m||m.r!=='b')return full;const B=PREF.briefs[m.b.key];if(B&&B.n==null){B.n=(MAIN.tx||[]).filter(x=>x.r!=='b').length;savePrefs()}
   return `${AU_HEAD}${auDay(m.b.t).replace(', ',' at ')}, which said:\n${m.b.text}${AU_MARK}${full}`}

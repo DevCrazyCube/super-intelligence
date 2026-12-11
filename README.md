@@ -225,11 +225,41 @@ you in its chat: what needs you first, one line each, with a button to open, rev
 notification opens it. The briefing only reads, and says what it couldn't check. Reply, and SI knows which briefing
 you mean.
 
+## SI's first look
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/first-look-dark.webp"><img src="docs/first-look-light.webp" alt="SI's chat the first time SI opens: SI says it runs your coding agents and keeps notes on how you work and what's in each project, that it can look around this computer (your projects and their READMEs, your notes and Markdown files, and the tools you have installed), that it never opens keys, passwords, .env files, SSH, browsers or mail, and that what it reads goes to Claude, the AI it runs on. Below, Add the starter pack, switched on: working rules for Claude Code, Codex and Gemini CLI, and 11 skills, like debugging and git worktrees, with nothing of yours replaced. Then Look around and Not now" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/first-look-notes-dark.webp"><img src="docs/first-look-notes-light.webp" alt="The Memory page after the first look, every note marked First look. About you: works on Arch Linux with Hyprland, in bash; writes mostly TypeScript, Shell and Rust; edits code in nvim and code; keeps notes in an Obsidian vault in ~/vault. Then a note on what each project is and what it's written in, starting with dotfiles and fieldnotes. Beside the title, Look around again and the switch that shares the notes with every agent" width="100%"></picture></td>
+  </tr>
+  <tr>
+    <td align="center"><b>First look</b><br>SI asks once, and says what it reads</td>
+    <td align="center"><b>What it learned</b><br>Notes about you and each project, yours to change</td>
+  </tr>
+</table>
+
+The first time SI opens, its chat starts with a question: may it look around? **Look around**, and SI first lists
+what's on the computer, without AI: the system, the tools and agents installed, your projects (git repositories and
+folders with a README, up to three folders down) and your notes and Markdown files, newest first, in
+`~/.agents/si/setup/inventory.json`. Then SI's agent reads the READMEs and notes on that list and keeps what it learned
+as notes, which you can change or delete on the Memory page. What it reads goes to Claude, the AI SI runs on. **Not
+now** changes nothing, and the Memory page asks again whenever you like.
+
+SI never lists or reads keys and passwords (`~/.ssh`, `~/.gnupg`, password stores, keyrings), cloud sign-ins, browser
+profiles, mail and messengers, `.env` files, key and certificate files, or the agents' own sign-ins. That list is part
+of SI, not left to the AI, and the same places are closed to SI's agent in its settings.
+
+**The starter pack**, ticked unless you untick it, adds an `AGENTS.md` of working rules and a set of general skills to
+`~/.agents`: working a task through, debugging, git worktrees, security, design, research and more. It points Claude
+Code, Codex and Gemini CLI at the rules, with a marked line in their own instructions or a link where they have none.
+It never replaces a file or skill you already have. The pack is in [`starter/`](starter/), and general skills are
+welcome there.
+
 ## Memory
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/memory-dark.webp"><img src="docs/memory-light.webp" alt="Memory: SI's notes, each with the day and the session it came from. Two about you (British spelling; keep answers short and lead with what needs you), one about orbit (the yellow habit colour is loud on the dark theme) and three about pixel-garden, among them that the tunnelling bug only shows in release builds. A switch beside the title shares them with every agent" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/memory-dark.webp"><img src="docs/memory-light.webp" alt="Memory: SI's notes, each with the day and the session it came from. Two about you (British spelling; keep answers short and lead with what needs you), one about orbit (the yellow habit colour is loud on the dark theme) and three about pixel-garden, among them that the tunnelling bug only shows in release builds. Beside the title, Look around and a switch that shares them with every agent" width="100%"></picture></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/recall-dark.webp"><img src="docs/recall-light.webp" alt="SI's chat: told to keep it short and say first what needs you, SI shows Remembered a note about you and says it saved that. Asked what it remembers about pixel-garden, it shows Recalled 5 notes and lists the three about the project" width="100%"></picture></td>
   </tr>
   <tr>
@@ -443,7 +473,8 @@ flowchart LR
   started them on, and to the connectors you add.
 - Where SI keeps things:
   - sessions in `~/.agents/si/sessions.json`, SI's workspace in `~/.agents/si/main`, its notes in
-    `~/.agents/si/memory`, pasted screenshots in `~/.agents/si/pastes`;
+    `~/.agents/si/memory`, pasted screenshots in `~/.agents/si/pastes`, and the first look's choice and list in
+    `~/.agents/si/setup`;
   - sessions on a schedule and their runs in `~/.agents/si/automations`, with a timer each in
     `~/.config/systemd/user` (`si-auto-<name>`), and the connector list in `~/.agents/connectors.json`;
   - paired phones in `~/.ssh/authorized_keys` (marked `si-phone`) and `~/.agents/si/phone.json`;

@@ -2,7 +2,8 @@
 """Build SI's UI three ways:
    prototype/index.html  one self-contained page (styles, scripts and a folder snapshot inlined) for the artifact
    app/ui/               the same files for the Electron app, which reads the real disk instead of a snapshot
-   phone/assets/ui/      the app's page for the phone app, which reaches the computer's SI over SSH (phone/)"""
+   phone/assets/ui/      the app's page for the phone app, which reaches the computer's SI over SSH (phone/)
+   The app also gets app/starter/, the starter pack SI offers on its first look (starter/)."""
 import json, os, re, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UI = os.path.join(ROOT, 'ui')
@@ -41,7 +42,7 @@ def app():
     os.makedirs(os.path.join(dst, 'vendor'), exist_ok=True)
     for f in os.listdir(os.path.join(UI, 'vendor')):
         shutil.copy(os.path.join(UI, 'vendor', f), os.path.join(dst, 'vendor', f))
-    for f in ('index.html', 'buddy.html', 'spot.html', 'spot.js', 'shade.html', 'shade.js', 'style.css', 'pace.js', 'motion.js', 'mascot.js', 'paint.js', 'icons.js', 'base.js', 'fm.js', 'mention.js', 'auto.js', 'auto.css', 'ai.js', 'app.js'):
+    for f in ('index.html', 'buddy.html', 'spot.html', 'spot.js', 'shade.html', 'shade.js', 'style.css', 'pace.js', 'motion.js', 'mascot.js', 'paint.js', 'icons.js', 'base.js', 'fm.js', 'mention.js', 'auto.js', 'auto.css', 'ai.js', 'setup.js', 'app.js'):
         h = read(f)
         if f == 'index.html':
             h = re.sub(r'<!--DEMO-->.*?<!--/DEMO-->\n?', '', h)
@@ -54,6 +55,11 @@ def app():
     open(os.path.join(dst, 'vendor', 'fonts.css'), 'w').write(
         "@font-face{font-family:Figtree;src:url(Figtree-Variable.woff2) format('woff2');font-weight:300 900;font-display:swap}\n"
         "@font-face{font-family:'JetBrains Mono';src:url(JetBrainsMono-Variable.woff2) format('woff2');font-weight:100 800;font-display:swap}\n")
+    # the starter pack, as the installed app has it (/usr/lib/si/starter)
+    st = os.path.join(ROOT, 'app', 'starter')
+    if os.path.isdir(st): shutil.rmtree(st)
+    src = os.path.join(ROOT, 'starter')
+    shutil.copytree(src, st, ignore=lambda d, names: [n for n in names if n in ('__pycache__', '.pytest_cache') or n.endswith('.pyc') or (d == src and n == 'README.md')])
     print('app ui', dst)
 def phone():
     """The app's page as the phone shows it: html.phone, the sidebar always a drawer (the narrow layout at any width),

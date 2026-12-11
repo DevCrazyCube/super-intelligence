@@ -69,6 +69,8 @@ contextBridge.exposeInMainWorld('si', {
     list: () => inv('auto:list'), save: o => inv('auto:save', o), on: (n, on) => inv('auto:on', n, on), remove: n => inv('auto:delete', n), run: n => inv('auto:run', n), done: (n, slot) => inv('auto:done', n, slot),
     onChange: cb => ipcRenderer.on('auto:changed', () => cb()), onOpen: cb => ipcRenderer.on('auto:open', (_e, k) => cb(k)), onNotified: cb => ipcRenderer.on('auto:notified', (_e, n) => cb(n)),
   },
+  // SI's first look and its starter pack (app/setup.js)
+  setup: { state: () => inv('setup:state'), record: o => inv('setup:record', o), install: () => inv('setup:install'), scan: () => inv('setup:scan'), ai: () => inv('setup:ai') },
   // SI, the main agent: its workspace, and the control socket it (and sictl) talk to
   mainPrep: sid => inv('main:prep', sid),
   onCtl: cb => ipcRenderer.on('ctl:req', async (_e, id, q) => { let r; try { r = await cb(q) } catch (e) { r = { error: String(e && e.message || e) } } ipcRenderer.send('ctl:res', id, r === undefined ? { ok: true } : r) }),

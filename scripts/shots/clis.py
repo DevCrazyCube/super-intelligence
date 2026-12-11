@@ -3,7 +3,8 @@
 
     clis.py <claude|codex|gemini> <args>   an agent: `mcp add/remove/login` change a made-up config under $HOME the way the
                                            agent's own would; `claude auth status/login` and `codex login [status]`
-                                           answer from, and write, a made-up sign-in under $HOME; anything else starts
+                                           answer from, and write, a made-up sign-in under $HOME (SI_SIGNED_OUT=1:
+                                           signed out); anything else starts
                                            the stand-in agent (agent.py idle)
     clis.py systemctl <args>               does nothing, successfully
     clis.py notify-send <args>             does nothing; prints "default" (Open was clicked) if SI_NOTIFY_CLICK is set
@@ -138,7 +139,7 @@ def signin(agent, args):
     """claude auth status/login and codex login [status], from a made-up sign-in under $HOME"""
     p = os.path.join(HOME, '.claude', '.credentials.json') if agent == 'claude' else os.path.join(HOME, '.codex', 'auth.json')
     c = load(p, {})
-    has = bool(c.get('claudeAiOauth') if agent == 'claude' else c.get('tokens'))
+    has = bool(c.get('claudeAiOauth') if agent == 'claude' else c.get('tokens')) and not os.environ.get('SI_SIGNED_OUT')
     if args[-1:] == ['status'] or args[1:2] == ['status']:
         if agent == 'claude':
             print(json.dumps({'loggedIn': has, 'authMethod': 'claude.ai' if has else 'none', 'apiProvider': 'firstParty'}))
