@@ -39,7 +39,9 @@ async function cdp(url) {
   await w(400); await shot('phone-0-pair');
 
   // pair: the computer's window wrote its pairing link for us (phone-desk.js); "scanning" hands it to the relay
-  check('the computer showed a pairing code', await (async () => { for (let i = 0; i < 200; i++) { if (fs.existsSync(W + '/home/.pairlink')) return true; await w(200) } return false })());
+  // the window writes the link in one go but not atomically, so wait until the whole of it is there, not only the file
+  const linked = () => { try { return /\S{20}/.test(fs.readFileSync(W + '/home/.pairlink', 'utf8')) } catch { return false } };
+  check('the computer showed a pairing code', await (async () => { for (let i = 0; i < 200; i++) { if (linked()) { await w(300); return true } await w(200) } return false })());
   await ev(`document.querySelector('[data-g=scan]').click()`);
   check('paired, and SI opened on the phone', await until(`!!window.si && document.querySelector('#gate')?.hidden && document.querySelectorAll('#slist .nr').length>2`, 40000));
   const ak = fs.readFileSync(W + '/home/.ssh/authorized_keys', 'utf8');
@@ -55,8 +57,9 @@ async function cdp(url) {
   check('connectors are listed from the computer', cl && !cl.error, Object.keys(cl || {}));
   check('signing a connector in is left to the computer', /only be done on the computer/.test(cs && cs.error || ''), cs);
   // the drawer: by its button, and by a swipe in from the left edge
-  await ev(`document.querySelector('#top [data-a=nav]').click()`); await w(500);
-  check('the menu button opens the sidebar as a drawer', await ev(`document.body.classList.contains('nav') && getComputedStyle(document.getElementById('side')).transform==='none'`));
+  await ev(`document.querySelector('#top [data-a=nav]').click()`);
+  // the drawer slides in; on a busy computer that takes longer than its animation says
+  check('the menu button opens the sidebar as a drawer', await until(`document.body.classList.contains('nav') && getComputedStyle(document.getElementById('side')).transform==='none'`, 5000));
   await shot('phone-2-drawer');
   await touch([['touchStart', 300, 400], ['touchMove', 220, 402], ['touchMove', 150, 404], ['touchEnd']]); await w(400);
   check('swiping left closes it', !(await ev(`document.body.classList.contains('nav')`)));

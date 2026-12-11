@@ -31,7 +31,7 @@
 
   /* connectors */
   go('agents'); await w(800);
-  ok('agents-section', $$('#main .sh h2').map(h => h.textContent).join('|') === 'Tools|Connectors|Skills|Memory', $$('#main .sh h2').map(h => h.textContent));
+  ok('agents-section', $$('#main .sh h2').map(h => h.textContent).join('|') === 'AI|Tools|Connectors|Skills|Memory', $$('#main .sh h2').map(h => h.textContent));
   $('#main a.row[href="#connectors"]').click(); await until(() => $('.cnpage'));
   ok('conn-page', $('#ttl').textContent === 'Connectors' && !$$('.cnpage .cr').length && $$('.cnpage [data-au=cadd]').filter(b => b.dataset.k).length === 5 && $$('.cnpage .box .row .cnt').length >= 8);
   ok('conn-account-claude-only', /Claude Code only/.test($$('.cnpage .sh')[1]?.textContent) && $$('.cnpage .sh')[1]?.parentElement.querySelectorAll('.row .ra .lg').length === 3);
