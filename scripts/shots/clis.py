@@ -2,24 +2,52 @@
 """Stand-ins for the commands connectors and scheduled sessions run, for the checks. Nothing real is called.
 
     clis.py <claude|codex|gemini> <args>   an agent: `mcp add/remove/login` change a made-up config under $HOME the way the
-                                           agent's own would; anything else starts the stand-in agent (agent.py idle)
+                                           agent's own would; `claude auth status/login` and `codex login [status]`
+                                           answer from, and write, a made-up sign-in under $HOME; anything else starts
+                                           the stand-in agent (agent.py idle)
     clis.py systemctl <args>               does nothing, successfully
     clis.py notify-send <args>             does nothing; prints "default" (Open was clicked) if SI_NOTIFY_CLICK is set
 
 Each call is one line in $SI_CALLS, when that's set: {"cmd": ..., "args": [...]}. A login prints a sign-in address,
 waits a moment as if you were signing in, then keeps a made-up token (SI_LOGIN_FAIL=1: it fails instead).
+
+An agent's line also has "env": the variables it was started with that an AI sets (ANTHROPIC_*, CLAUDE_CODE_*,
+GEMINI_*, GOOGLE_*, OPENAI_*, CODEX_*, SI_AI_*). Addresses, model names and switches are written as they are; for the
+others only whether each was empty and whether it was one of the made-up test keys, whose SHA-256 sums are in
+$SI_TEST_KEY_SHA256 (comma-separated). A key itself is never written.
 """
-import json, os, re, sys, time
+import hashlib, json, os, re, sys, time
 
 HOME = os.path.expanduser('~')
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def record(cmd, args):
+AI_VARS = re.compile(r'^(ANTHROPIC_|CLAUDE_CODE_|GEMINI_|GOOGLE_|OPENAI_|CODEX_|SI_AI_)')
+PLAIN = {'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
+         'ANTHROPIC_DEFAULT_FABLE_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL',
+         'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 'CLAUDE_CODE_ATTRIBUTION_HEADER', 'GEMINI_CLI_HOME'}
+
+
+def env_seen():
+    """The AI variables this agent got: names, and for anything that may be a key, only what it was like."""
+    test = set(filter(None, os.environ.get('SI_TEST_KEY_SHA256', '').split(',')))
+    out = {}
+    for k, v in sorted(os.environ.items()):
+        if not AI_VARS.match(k):
+            continue
+        out[k] = v if k in PLAIN else {'empty': v == '', 'test': hashlib.sha256(v.encode()).hexdigest() in test,
+                                       'word': v if v in ('ollama', 'lmstudio') else None}
+    return out
+
+
+def record(cmd, args, env=None):
     f = os.environ.get('SI_CALLS')
     if f:
+        row = {'cmd': cmd, 'args': args, 'cwd': os.getcwd(), 't': time.time()}
+        if env is not None:
+            row['env'] = env
         with open(f, 'a') as o:
-            o.write(json.dumps({'cmd': cmd, 'args': args, 'cwd': os.getcwd(), 't': time.time()}) + '\n')
+            o.write(json.dumps(row) + '\n')
 
 
 def load(p, empty):
@@ -106,12 +134,38 @@ def mcp(agent, args):
     print(f'{agent} mcp {sub}: not in the stand-in', file=sys.stderr); return 1
 
 
+def signin(agent, args):
+    """claude auth status/login and codex login [status], from a made-up sign-in under $HOME"""
+    p = os.path.join(HOME, '.claude', '.credentials.json') if agent == 'claude' else os.path.join(HOME, '.codex', 'auth.json')
+    c = load(p, {})
+    has = bool(c.get('claudeAiOauth') if agent == 'claude' else c.get('tokens'))
+    if args[-1:] == ['status'] or args[1:2] == ['status']:
+        if agent == 'claude':
+            print(json.dumps({'loggedIn': has, 'authMethod': 'claude.ai' if has else 'none', 'apiProvider': 'firstParty'}))
+        else:
+            print('Logged in using ChatGPT' if has else 'Not logged in', file=sys.stderr)
+        return 0 if has else 1
+    print('Opening your browser to sign in. If it did not open, visit:\nhttps://example.test/oauth/authorize?client=' + agent, flush=True)
+    time.sleep(float(os.environ.get('SI_LOGIN_SECS', 1.2)))
+    if os.environ.get('SI_LOGIN_FAIL'):
+        print('Sign-in was cancelled.', file=sys.stderr); return 1
+    if agent == 'claude':
+        c['claudeAiOauth'] = {'accessToken': 'made-up-for-the-checks'}
+    else:
+        c['tokens'] = {'access_token': 'made-up-for-the-checks'}
+    save(p, c)
+    print('Login successful.'); return 0
+
+
 def main(argv):
     cmd, args = argv[0], argv[1:]
-    record(cmd, args)
+    sign = (cmd == 'claude' and args[:1] == ['auth']) or (cmd == 'codex' and args[:1] == ['login'])
+    record(cmd, args, env_seen() if cmd in ('claude', 'codex', 'gemini') and args[:1] != ['mcp'] and not sign else None)
     if cmd in ('claude', 'codex', 'gemini'):
         if args[:1] == ['mcp']:
             return mcp(cmd, args[1:])
+        if sign:
+            return signin(cmd, args)
         os.execv(sys.executable, [sys.executable, '-I', os.path.join(HERE, 'agent.py'), 'idle', cmd, *args])
     if cmd == 'notify-send':
         if os.environ.get('SI_NOTIFY_CLICK'):

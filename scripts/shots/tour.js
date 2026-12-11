@@ -55,7 +55,6 @@ The others are fine:
     fm.view = 'details'; const readme = kids(orbit).find(n => n.n === 'README.md'); fm.sel = new Set([readme]); fm.anchor = readme; fmPaint();
     await shot(`files-project-${theme}`, 1500); fm.view = 'icons'; fm.sel.clear();
 
-    go('agents'); await shot(`agents-${theme}`, 1300);
     go('skills'); await shot(`skills-${theme}`, 1300);
     go('memory'); await shot(`memory-${theme}`, 1300);
     go('home'); await w(600);
@@ -94,6 +93,18 @@ The others are fine:
     await shot(`schedule-${theme}`, 700); closeModal(); await w(600);
     go('auto-' + (dep.name || dep.saved)); await w(400); $('#main').scrollTop = 0; await shot(`scheduled-${theme}`, 1300);
     if (key) briefOpen(key); await until(() => $('#mcol .brief')); await shot(`briefing-${theme}`, 1500);
+  }
+
+  /* AIs, last as well: an OpenRouter key for Claude Code and Ollama's models for Codex, through the stand-in provider
+     and server (aistub.py), with a made-up key. Then Agents, with them and the connectors, and Add AI */
+  await APP.ai.add({ kind: 'key', provider: 'openrouter', agent: 'claude', key: 'sk-test-si-4f2a', model: 'moonshotai/kimi-k3' });
+  await APP.ai.add({ kind: 'local', server: 'ollama', agent: 'codex' }); await aiLoad(); await aiSubsLoad(true);
+  for (const theme of ['dark', 'light']) {
+    PREF.theme = theme; applyLook(); await w(500);
+    go('agents'); await w(400); $('#main').scrollTop = 0; await shot(`agents-${theme}`, 1300);
+    aiAdd('key'); await until(() => $('#aiq')); $('[data-ai=sel][data-v=openrouter]').click(); await until(() => $('#aik'));
+    $('#aik').value = 'sk-or-v1-made-up-for-the-picture'; $('#aim').value = 'moonshotai/kimi-k3'; $('#aik').blur();
+    await shot(`ai-${theme}`, 900); closeModal(); await w(600);
   }
   return 'done';
 })()

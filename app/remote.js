@@ -16,9 +16,11 @@ function capture(ipcMain) {
 
 // What a phone may not ask for: what only makes sense at the computer itself. Opening a file in a desktop app, the
 // folder picker, SI out on the desktop and its popup, the compositor's look, the window's control replies, pairing
-// phones and their pings, and signing a connector in (its sign-in page opens in the computer's browser and answers
-// there). Everything else the window can call, a phone can too, so new features work on it at once.
-const DESK = /^(fs:open|pickFolder|buddy|look:theme|pointer:out|ctl:res|si:info|(b|spot):.*|phone:(get|set|pair|stop|remove|test|ping)|conn:(signin|cancel|gemini|open))$/;
+// phones and their pings, signing a connector in (its sign-in page opens in the computer's browser and answers
+// there), and adding, changing or removing an AI's key, looking for model servers and opening a key page (a phone may
+// list AIs and start a session on one). Everything else the window can call, a phone can too, so new features work on
+// it at once.
+const DESK = /^(fs:open|pickFolder|buddy|look:theme|pointer:out|ctl:res|si:info|(b|spot):.*|phone:(get|set|pair|stop|remove|test|ping)|conn:(signin|cancel|gemini|open)|ai:(add|key|remove|local|probe|open))$/;
 // the same test for calls and for one-way messages; a phone's terminals (pty:*) and watch list are its own
 const allowed = c => typeof c === 'string' && !DESK.test(c);
 // What the window is told, every phone is told too, but for what's the window's own: its control requests, the

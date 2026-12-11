@@ -59,6 +59,12 @@ contextBridge.exposeInMainWorld('si', {
     signIn: (n, ag) => inv('conn:signin', n, ag), cancel: (n, ag) => inv('conn:cancel', n, ag), geminiSigned: n => inv('conn:gemini', n), open: url => inv('conn:open', url),
     onSignIn: cb => ipcRenderer.on('conn:signin', (_e, ev) => cb(ev)),
   },
+  // the ways to a model: each agent's own sign-in, API keys, and servers on this computer (app/aihost.js). A key goes
+  // to the main process once, when it's added or changed; what comes back has only its last four characters
+  ai: {
+    list: () => inv('ai:list'), subs: fresh => inv('ai:subs', fresh), add: o => inv('ai:add', o), key: (id, key) => inv('ai:key', id, key), remove: id => inv('ai:remove', id),
+    local: () => inv('ai:local'), probe: url => inv('ai:probe', url), open: id => inv('ai:open', id),
+  },
   auto: {
     list: () => inv('auto:list'), save: o => inv('auto:save', o), on: (n, on) => inv('auto:on', n, on), remove: n => inv('auto:delete', n), run: n => inv('auto:run', n), done: (n, slot) => inv('auto:done', n, slot),
     onChange: cb => ipcRenderer.on('auto:changed', () => cb()), onOpen: cb => ipcRenderer.on('auto:open', (_e, k) => cb(k)), onNotified: cb => ipcRenderer.on('auto:notified', (_e, n) => cb(n)),

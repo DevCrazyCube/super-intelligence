@@ -687,13 +687,18 @@ ipcMain.handle('transcript', async (_e, agent, cwd, since, sid, have, hfile) => 
 const TNAME = /^[\w.-]{1,64}$/;
 const tenv = () => { const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', SI_CTL: CTL }; for (const k of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_IS_DEV', 'ELECTRON_FORCE_IS_PACKAGED', 'CHROME_DESKTOP', 'GOOGLE_API_KEY']) delete env[k]; return env };
 const runIn = (cmd, args, input) => new Promise(res => { const c = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'pipe'] }); let e = ''; c.stderr.on('data', b => e += b); c.on('error', x => res({ code: 1, err: x.message })); c.on('close', code => res({ code, err: e })); c.stdin.end(input) });
+// a session on an AI you added (app/aihost.js) starts through the wrapper, which hands the agent its key: tmux only
+// ever sees the wrapper and the name of a file only you can read
+const AI = require('./aihost')({ HOME, run, which, tenv, getWin: () => win });
 ipcMain.handle('tmux:start', async (_e, o) => {
-  const { id, name, cwd, args = [], cols = 120, rows = 32 } = o || {};
+  const { id, name, cwd, args = [], cols = 120, rows = 32, ai = null } = o || {};
   if (typeof id !== 'string' || !TNAME.test(name || '') || !absOk(cwd) || !Array.isArray(args)) return err('Bad session');
   if (!(await exists(cwd))) return { error: `${cwd.replace(HOME, '~')} doesn't exist.` };
   if (!(await run('tmux', ['has-session', '-t', '=' + name])).code) return { ok: true, existed: true };
-  const r = await run('tmux', ['new-session', '-d', '-s', name, '-c', cwd, '-x', String(Math.max(40, cols | 0)), '-y', String(Math.max(10, rows | 0)), '-e', `SI_SESSION=${id}`, '-e', `SI_CTL=${CTL}`, '-e', 'COLORTERM=truecolor', ...(args.length ? [quote(args)] : []), ...siLook(name)], { env: tenv() });
-  if (r.code) return { error: (r.err || r.out).trim() || "tmux couldn't start the session." };
+  let cmd = args, drop = null;
+  if (ai) { const l = await AI.launch(ai, args); if (l.error) return { error: l.error, gone: !!l.gone }; cmd = l.argv; drop = l.drop }
+  const r = await run('tmux', ['new-session', '-d', '-s', name, '-c', cwd, '-x', String(Math.max(40, cols | 0)), '-y', String(Math.max(10, rows | 0)), '-e', `SI_SESSION=${id}`, '-e', `SI_CTL=${CTL}`, '-e', 'COLORTERM=truecolor', ...(cmd.length ? [quote(cmd)] : []), ...siLook(name)], { env: tenv() });
+  if (r.code) { if (drop) drop(); return { error: (r.err || r.out).trim() || "tmux couldn't start the session." } }
   tmKick(); return { ok: true };
 });
 // how SI's own sessions look in its terminal, set on each session alone so the rest of your tmux keeps its settings: no
@@ -853,9 +858,11 @@ async function tmPoll() {
 const ptys = new Map();
 const quote = a => a.map(x => /^[\w@%+=:,./-]+$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`).join(' ');
 ipcMain.handle('pty:spawn', async (_e, o) => {
-  const { id, cwd, args = [], tmux, attach, cols = 120, rows = 32 } = o || {};
-  if (typeof id !== 'string' || !absOk(cwd)) return err('Bad session');
+  const { id, cwd, tmux, attach, cols = 120, rows = 32, ai = null } = o || {};
+  let { args = [] } = o || {};
+  if (typeof id !== 'string' || !absOk(cwd) || !Array.isArray(args)) return err('Bad session');
   if (!attach && !(await exists(cwd))) return { error: `${cwd.replace(HOME, '~')} doesn't exist.` };
+  if (ai && !attach) { const l = await AI.launch(ai, args); if (l.error) return { error: l.error, gone: !!l.gone }; args = l.argv }
   const sh = process.env.SHELL || '/bin/bash';
   let argv = args.length ? args : [sh, '-l'];
   // -T RGB: this connection shows true colour, so Claude Code's colours come through as they are, not rounded to 256

@@ -11,6 +11,7 @@
 | `ui/paint.js` | The marbled paint in SI's box and a session's reply box: a small WebGL2 fluid simulation |
 | `ui/motion.js` | GSAP motion helpers |
 | `ui/auto.js`, `ui/auto.css` | Connectors, sessions on a schedule and the morning briefing in SI's chat; `app.js` calls in at a few marked places |
+| `ui/ai.js` | AIs: the AI section in Agents, Add AI, and the AI field in New session, with the providers' logos; `app.js` calls in at a few marked places |
 | `ui/vendor/` | GSAP, three.js, xterm.js and the Figtree and JetBrains Mono fonts, each with its license |
 | `app/main.js` | The Electron main process: files, git, trash, tmux, transcripts, SI's control socket, the desktop window, Hyprland |
 | `app/preload.js` | The `window.si` bridge between the page and the main process |
@@ -18,6 +19,9 @@
 | `app/automations.js` | Sessions on a schedule in `~/.agents/si/automations`, and their systemd user timers |
 | `app/autohost.js` | Builds both with the real system plugged in, and answers the page for them |
 | `app/sirun.py` | `si run <name>`: one run of a session on a schedule, with SI open or closed (standard library only) |
+| `app/ais.js` | AIs: the providers and the servers on this computer, as data; where SI keeps your AIs and their keys; how a session starts on one |
+| `app/aihost.js` | Builds it with Electron's `safeStorage` and the network plugged in, and answers the page for it |
+| `app/airun.py` | Starts an agent on an AI: reads the hand-over file SI wrote, deletes it, and starts the agent with what was in it (standard library only) |
 | `app/ptyhost.py` | The terminal helper (standard library only) |
 | `app/sictl.py` | The `si status`, `si send` and other commands, and `si remember`, `recall` and `forget`, which work on SI's notes without the app (standard library only); `si rpc`, `si launch` and `si ssh` for the phone |
 | `app/remote.js` | The phone's way in: `si rpc` joins the app on its control socket and makes the window's calls, served by the same handlers |
@@ -87,9 +91,10 @@ SI_SCALE=1 SI_FPS=30 sh scripts/shots/take.sh scripts/shots/clips.js   # the two
 history, Claude Code and Codex conversations, skills, SI's notes and session list), starts stand-in agents (`agent.py`)
 on a tmux server of its own, and runs SI offscreen on it with an empty environment, so it can't reach your SI
 profile, your compositor or your tmux. `tour.js` walks the screens, then adds two connectors, schedules a session
-and runs the morning briefing once through the stand-ins (`clis.py`) for the pictures of those. `finish.py` lays each
-frame over a generated wallpaper with rounded corners and a soft shadow, and writes WebP files to `docs/`. Needs a
-Wayland session to draw in, Pillow, and `img2webp` (libwebp) for the recordings.
+and runs the morning briefing once through the stand-ins (`clis.py`) for the pictures of those, and last adds an API
+key and Ollama through the stand-in provider and server (`aistub.py`) for the pictures of Agents and Add AI.
+`finish.py` lays each frame over a generated wallpaper with rounded corners and a soft shadow, and writes WebP files
+to `docs/`. Needs a Wayland session to draw in, Pillow, and `img2webp` (libwebp) for the recordings.
 
 The phone's picture is four screens from `phone.sh` (see [phone/README.md](../phone/README.md#testing)), side by side
 in the same frame:
@@ -100,6 +105,33 @@ python3 scripts/shots/phones.py docs/phone-dark.webp home.png drawer.png chat.pn
 
 The stand-ins never call a real agent. The permission question in the collision session is drawn by `agent.py`;
 answering yes makes it add two turns to that conversation, the way Claude Code would.
+
+## AIs and their keys
+
+An AI is a way for an agent to reach a model: the agent's own sign-in, an API key, or a server on this computer. It
+always runs in Claude Code, Codex or Gemini CLI. `PROVIDERS` in `app/ais.js` has a row per provider, each with the
+page of the provider's or the agent's docs it was checked against, and the date: where to get a key, the one request
+that checks a key, and how each agent that can reach it is started. A provider that isn't on that list can still be
+added by its address, as Anthropic-compatible (Claude Code) or OpenAI-compatible (Codex).
+
+- **Where keys are.** Only the main process holds them, in `ais.json` and `ai-keys.json` in Electron's userData folder
+  (`~/.config/SI`, not `~/.agents`, which every agent reads), mode 0600 in a 0700 folder. When `safeStorage` has a real
+  keyring (`gnome_libsecret`, `kwallet`) each key is encrypted with it; when it falls back to `basic_text` the key is
+  kept as it is, and Add AI says so. The page sends a key once, on Add or Change key, and from then on only ever gets
+  its last four characters.
+- **How a session gets one.** Never on a command line (anyone on the computer can read those) and never in tmux's
+  environment. The main process writes what the agent needs to a 0600 file in a 0700 folder under `$XDG_RUNTIME_DIR`
+  and starts `python3 -I app/airun.py <file> -- <agent> …` in tmux. The wrapper checks the file is yours and closed to
+  others, deletes it, and starts the agent with it. A file nobody picked up goes after a minute, and when SI quits.
+- **In the agent.** Claude Code gets the key as `ANTHROPIC_AUTH_TOKEN`, with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` so
+  the commands it runs don't get it. Codex gets a provider of its own on the command line (`-c model_providers.…`)
+  that names the variable `SI_AI_KEY`, and a filter that keeps it out of the commands it runs. Gemini CLI gets
+  `GEMINI_API_KEY` and a home of its own in SI's folder (`GEMINI_CLI_HOME`), whose settings pick the key over your
+  Google sign-in and hide the key from its tools.
+- **What goes out.** Adding a key or changing it makes one request to the provider's own list of models (or key info)
+  with it. Servers on this computer are looked for only when you open *On this computer*, only at `127.0.0.1`,
+  `localhost` and `[::1]`, and only with GET requests that list models; SI never loads or runs a model.
+- **The phone** lists AIs and starts sessions on them; adding, changing and removing them is kept for the computer.
 
 ## Checks
 
@@ -129,6 +161,27 @@ first with SI closed (the session goes straight into tmux under a lock, and the 
 skipped because the laptop slept, one run per slot, and what the briefing may do. `auto.js` drives SI itself: adding,
 signing in to and removing connectors, a session scheduled from New session, changing, pausing and deleting it, and the
 morning briefing run for real by Run now, through `si run`, to SI's chat, its buttons and a reply.
+
+```sh
+node scripts/shots/ai_unit.mjs                       # ais.js, airun.py and the phone's refusals, no Electron
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/ai.sh   # AIs from end to end
+SI_SHOTS_KEYRING=1 SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/ai.sh   # the same, with a keyring
+```
+
+AIs reach providers and model servers and hand keys to agents, so their checks use only stand-ins and made-up keys
+(`sk-test-si-…`). `ai_unit.mjs` turns every row of the provider table into a launch plan and checks the variables and
+arguments each agent gets, then the key store, the hand-over through `airun.py` and the network's answers, with a
+function for the network. `ai.sh` runs `take.sh` with `ai.js` and `ai_after.js`: it adds AIs through Add AI, starts
+sessions on them from New session, quits, starts again and picks the sessions up, one of them after its AI was
+removed. Meanwhile `ai_check.py` looks from outside: what each stand-in agent got (`clis.py` writes the names of the
+variables, and of a key only whether it was the test key), that the key is in no command line, not in tmux's
+environment and not on disk outside `ai-keys.json`, and that `si rpc` is refused adding, changing and removing.
+Electron has no keyring in `take.sh`'s empty environment, so it keeps keys as plain text (0600), as on a desktop
+without one. `SI_SHOTS_KEYRING=1` gives it a gnome-keyring of its own on a D-Bus of its own, with the keyring's files
+and sockets in the test's folder; then the keys must be encrypted, and nowhere on disk as they are.
+
+A test run reaches no provider or model server unless `SI_AI_STUB` points it at the stand-in (`aistub.py`, which
+`take.sh` starts), and `SI_AI_RUN` moves the hand-over folder into the test's own folder.
 
 In a test run (`SI_SHOT`) SI schedules only through `SI_SYSTEMCTL` into `SI_UNIT_DIR`, keeps notifications in
 `SI_NOTIFY_LOG` instead of showing them, and opens no browser; `take.sh` sets all three. `SI_RUN_SETTLE` and

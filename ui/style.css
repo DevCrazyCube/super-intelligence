@@ -484,12 +484,12 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 .dhd .ib:hover{background:var(--hov);color:var(--ink)}
 .fld{display:grid;gap:8px;margin-top:18px}
 .lb{font-size:13px;font-weight:600;color:var(--ink2)}
-.fld select,.fld textarea,.fld input[type=text]{width:100%;border:1px solid var(--line2);border-radius:10px;background:var(--sunk);padding:10px 12px;font-size:15px;line-height:1.5;transition:border-color .25s var(--ease),box-shadow .3s var(--ease),background-color .25s var(--ease)}
+.fld select,.fld textarea,.fld input[type=text],.fld input[type=password]{width:100%;border:1px solid var(--line2);border-radius:10px;background:var(--sunk);padding:10px 12px;font-size:15px;line-height:1.5;transition:border-color .25s var(--ease),box-shadow .3s var(--ease),background-color .25s var(--ease)}
 .fld textarea{display:block;resize:none;min-height:100px;max-height:260px}
-.fld input[type=text]{font:500 14px var(--mono)}
+.fld input[type=text],.fld input[type=password]{font:500 14px var(--mono)}
 .fld textarea::placeholder,.fld input::placeholder{color:var(--ink3)}
 /* fields light up softly in SI's violet instead of the browser's double ring */
-.fld select:focus,.fld textarea:focus,.fld input[type=text]:focus,.fld .pkb:focus-visible{outline:0;border-color:color-mix(in srgb,var(--acc) 65%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent);background:var(--surf)}
+.fld select:focus,.fld textarea:focus,.fld input[type=text]:focus,.fld input[type=password]:focus,.fld .pkb:focus-visible{outline:0;border-color:color-mix(in srgb,var(--acc) 65%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent);background:var(--surf)}
 .chk{display:flex;align-items:center;gap:8px}
 .chk input{accent-color:var(--acc)}
 .hint{margin:0;color:var(--ink3);font-size:13px}

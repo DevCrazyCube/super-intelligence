@@ -82,3 +82,19 @@
 .brief .bl p{flex:1;margin:0}
 .brief .bl .btn{flex:none}
 .brief>.lk{justify-self:start;margin-left:-10px}
+/* AIs (ui/ai.js): the tiles at two sizes, the lists in Add AI, and the AI field in New session */
+#nsaif[hidden]{display:none}
+.cnt.s{width:20px;height:20px;border-radius:6px;font-size:11px}
+.cnt.s .cnsv,.cnt.s .ic{width:12px;height:12px}
+.fld .pkb>.cnt.s{flex:none;margin-left:-2px}
+.pko .cnt.s{flex:none}
+.aip{margin:16px 0 12px;color:var(--ink2)}
+.aidlg .rlist.ail{max-height:min(30vh,232px)}
+.aidlg .box.ail .row{min-height:58px}
+.rr:disabled{opacity:.5;cursor:default}
+.rr:disabled:hover{background:none}
+.rr .pkc{flex:none;color:var(--acc);width:16px;height:16px}
+.aidlg .chips{flex:none}
+.aidlg .chip{font:500 12.5px var(--mono);height:28px}
+.aidlg .dact .aie{flex:1;margin:0;min-width:0}
+.aineed{margin-top:12px;color:var(--ink2)}

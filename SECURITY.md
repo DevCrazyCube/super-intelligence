@@ -23,6 +23,11 @@ Only the latest release gets fixes.
   paired key, is in scope.
 - **The control socket.** Only your user can open it. Anything that lets another user, or a web page, reach it is in
   scope.
+- **API keys.** Keys you add under Agents → AI are kept by the main process in `~/.config/SI/ai-keys.json` (mode
+  0600, and encrypted with Electron's `safeStorage` when it has a real keyring), and reach an agent only through a
+  file in `$XDG_RUNTIME_DIR` that `app/airun.py` reads and deletes as it starts the agent (`app/ais.js`). A way for a
+  key to reach the page beyond its last four characters, a command line, tmux's environment, a log, a transcript,
+  `~/.agents` or a phone, or for another user to read it, is in scope.
 - **What reaches the agents.** SI types into agents' terminals, and the morning briefing runs Claude Code with a
   read-only list of tools. Text that gets SI to send something you didn't ask for, or the briefing to do more than
   read, is in scope.

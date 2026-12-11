@@ -79,7 +79,7 @@ function auSchedRead(){const ev=+($('#aue')?.value||0);if(ev)return {schedule:{e
 // New session: Now, or On a schedule
 const auWhenH=()=>`<div class="fld auwhen"><span class="lb">When</span><div class="seg" data-k="auw" role="radiogroup" aria-label="When"><button type="button" class="on" role="radio" aria-checked="true" data-au="when" data-v="now">Now</button><button type="button" role="radio" aria-checked="false" data-au="when" data-v="sch">On a schedule</button></div><div id="aufs" hidden>${auSchedH({at:'09:00',days:[1,2,3,4,5]})}<p class="hint" id="auhint">If the laptop is asleep then, it runs when it wakes. Each run is a new session.</p></div></div>`;
 function auWhenSet(v){const f=$('#nsf');if(!f)return;f.dataset.when=v;$$('[data-au=when]',f).forEach(b=>{const on=b.dataset.v===v;b.classList.toggle('on',on);b.setAttribute('aria-checked',on)});M.seg(f.querySelector('[data-k=auw]'));
-  $('#aufs').hidden=v!=='sch';const w=$('#nsw');if(w)w.hidden=v==='sch';const go=f.querySelector('.dact .btn.pri');if(go)go.textContent=v==='sch'?'Schedule it':'Start session'}
+  $('#aufs').hidden=v!=='sch';const w=$('#nsw');if(w)w.hidden=v==='sch';aiFieldSet($('input[name=ag]:checked')?.value);const go=f.querySelector('.dact .btn.pri');if(go)go.textContent=v==='sch'?'Schedule it':'Start session'}
 // app.js's createSess asks here first: true when this was a scheduled one
 function auCreate(){const f=$('#nsf');if(!f||f.dataset.when!=='sch')return false;
   const ag=$('input[name=ag]:checked').value,id=$('#nsp').value,q=$('#nsq').value.trim(),p=PJ[id];

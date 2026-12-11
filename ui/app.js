@@ -301,7 +301,8 @@ V.agents=()=>{const cl=SK.filter(x=>x.cl).length,cx=SK.filter(x=>x.cx).length,mi
   const cxState=!st.tools.codex?'Not installed':LK.cx||cx===SK.length?'Every skill links to ~/.agents.':cx?`Sees ${cx} of your ${SK.length} skills.`:`Not linked, so it sees none of your ${SK.length} skills.`;
   const linkBtn=(k,on)=>on?'<span class="ra">Linked</span>':`<button class="btn" data-a="link" data-v="${k}">Link missing skills</button>`;
   return `<div class="page">${hdr({t:'Agents',sub:'~/.agents holds the instructions, skills and settings every agent reads. Each tool links to it, so one change reaches all of them.'})}
-<section class="sec first"><div class="sh"><h2>Tools</h2></div><div class="box">${toolRow('cl','claude','Claude Code',clState,st.tools.claude?linkBtn('cl',LK.cl||!miss('cl')):'')}${toolRow('cx','codex','Codex',cxState,st.tools.codex?linkBtn('cx',LK.cx||!miss('cx')):'')}${toolRow('gm','gemini','Gemini CLI',st.tools.gemini?'Installed. Gemini reads GEMINI.md, which SI can point at AGENTS.md.':'Not installed','')}</div></section>
+${aiSecH()}
+<section class="sec"><div class="sh"><h2>Tools</h2></div><div class="box">${toolRow('cl','claude','Claude Code',clState,st.tools.claude?linkBtn('cl',LK.cl||!miss('cl')):'')}${toolRow('cx','codex','Codex',cxState,st.tools.codex?linkBtn('cx',LK.cx||!miss('cx')):'')}${toolRow('gm','gemini','Gemini CLI',st.tools.gemini?'Installed. Gemini reads GEMINI.md, which SI can point at AGENTS.md.':'Not installed','')}</div></section>
 ${connSecH()}
 <section class="sec"><div class="sh"><h2>Skills</h2><button class="lk" data-a="addskill" style="margin-left:auto">${ic('plus')}Add skill</button></div><div class="box"><a class="row" href="#skills"><div class="rm"><b>${SK.length} skills</b><small>${SK.filter(x=>x.aws).length} are for AWS. Claude loads about ${tok('cl').toLocaleString('en')} tokens of their descriptions into every session.</small></div>${ic('chev','chev')}</a></div></section>
 <section class="sec"><div class="sh"><h2>Memory</h2></div><div class="box"><a class="row" href="#memory"><div class="rm"><b>${memLine()}</b><small>${memN()?`Kept in ${esc(MEM.dir)}. ${MEM.share?'Every agent reads them.':'Only SI reads them.'}`:'SI keeps what it learns about how you work and about each project.'}</small></div>${ic('chev','chev')}</a></div></section></div>`};
@@ -367,7 +368,7 @@ async function memShare(b){const on=!MEM.share;b.setAttribute('aria-pressed',on)
 /* sessions */
 const mk=o=>({tab:'chat',files:[],msgs:[],busy:false,auto:false,q:[],att:[],draft:'',fi:0,open:new Set(),since:Date.now(),...o});
 Object.assign(MAIN,mk({id:'main',t:'SI',ag:'claude',p:'home',main:true,st:'run',tmux:'si-main'}));SS.main=MAIN;
-const shd=s=>{const p=PJ[s.p],nf=s.files.length;return `<div class="tt"><b>${logo(s.ag)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(s.t)}</span>${stDot(s)}</b><small>${AG[s.ag].n} in <a href="#project-${p.id}">${esc(s.cwd&&s.cwd!==p.path?s.cwd:p.n)}</a>${s.br?`, on <code>${esc(s.br)}</code>`:''}${s.wt?' in its own worktree':''}</small></div>
+const shd=s=>{const p=PJ[s.p],nf=s.files.length;return `<div class="tt"><b>${logo(s.ag)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(s.t)}</span>${stDot(s)}</b><small>${AG[s.ag].n}${s.aiN?` on ${esc(s.aiN)}`:''} in <a href="#project-${p.id}">${esc(s.cwd&&s.cwd!==p.path?s.cwd:p.n)}</a>${s.br?`, on <code>${esc(s.br)}</code>`:''}${s.wt?' in its own worktree':''}</small></div>
 <div class="seg" role="tablist" aria-label="View">${[['chat','Chat'],['term','Terminal'],['changes','Changes']].map(([k,l])=>s.ag==='shell'&&k==='chat'?'':`<button class="${s.tab===k?'on':''}" role="tab" aria-selected="${s.tab===k}" data-a="tab" data-v="${k}" aria-label="${l}">${k==='chat'?ic('chat'):k==='term'?ic('term'):ic('branch')}<span class="tl">${l}</span>${k==='changes'&&nf?` <span class="n">${nf}</span>`:''}</button>`).join('')}</div><button class="ib" data-a="menu" aria-label="More actions" aria-haspopup="menu">${ic('dots')}</button>${s.menu?`<div class="menu" role="menu">${s.br?`<button role="menuitem" data-a="copybr">${ic('branch')}Copy branch name</button>`:''}<button role="menuitem" data-a="go" data-v="project-${p.id}">${ic('folder')}Open in Projects</button>${s.grp?`<button role="menuitem" data-a="gout">${ic('open')}Take out of group</button>`:''}${s.st!=='done'?`<hr><button role="menuitem" class="mi" data-a="end">${ic('stop')}End session</button>`:''}</div>`:''}`};
 const DONE={allow:'Allowed',always:'Always allowed',deny:'Denied',auto:'Allowed automatically'};
 // SI's memory commands, told apart from other commands: Recalled 3 notes, Remembered a note about pixel-garden
@@ -566,7 +567,7 @@ async function pollTranscript(s){if(!s.real||s.ag==='shell'||s.polling)return;s.
   if(r.reset){if(s.main&&!r.total&&s.msgs.length)return;s.tx=r.msgs;s.wfrom=null;s.open=new Set();
     if(s.gen&&!s.named&&r.first){s.t=ttl(r.first);s.gen=0;saveSessions();paint()}}
   else s.tx.push(...r.msgs);
-  s.tf=r.file;s.tn=r.total;s.msgs=s.tx;if(s.pend?.length)settlePend(s);
+  s.tf=r.file;s.tn=r.total;s.msgs=withNotes(s.tx,s.notes);if(s.pend?.length)settlePend(s);
   if(s.main&&s.pq){if(s.tx.slice(-30).some(m=>m.r==='u'&&m.x.trim()===s.pq))s.pq=null;else s.msgs=[...s.tx,{...Um(s.pq),img:s.pimg||[]}]}
   if(s.main)s.msgs=briefMerge(s.msgs);if(s.tab==='chat')paintSession(s);if(s.main&&R().v==='home')paintMain();if(s.main)spotPush()}finally{s.polling=0}}
 setInterval(()=>{for(const s of shown())if(s.real&&s.tab==='chat'&&s.st!=='done')pollTranscript(s)},1500);
@@ -579,8 +580,10 @@ const qcount=(s,k)=>(s.tx||s.msgs).filter(m=>m.r==='u'&&qsame(qnorm(m.x),k)).len
 function addPend(s,text){if(s.ag!=='claude'&&s.ag!=='codex')return null;const k=qnorm(text),p={id:++st.nid,x:text,n0:qcount(s,k)};(s.pend||=[]).push(p);return p}
 function settlePend(s){const seen={};s.pend=s.pend.filter(p=>{const k=qnorm(p.x);seen[k]=(seen[k]||0)+1;return qcount(s,k)<p.n0+seen[k]})}
 // the session ended with messages still waiting: the agent never got them
+// SI's own notes in a session's chat (its AI was removed, say), each after the transcript message it came after
+const withNotes=(tx,N)=>{if(!N||!N.length)return tx;const o=[],ns=[...N].sort((a,b)=>a.at-b.at);let j=0;for(let i=0;i<=tx.length;i++){while(j<ns.length&&ns[j].at<=i)o.push({r:'n',x:ns[j++].x});if(i<tx.length)o.push(tx[i])}return o};
 const lostPend=(s,why='The session stopped before it got this.')=>(s.pend||[]).forEach(p=>{if(!p.err)p.err=why});
-function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,named:s.named||0,grp:GR[s.grp]?s.grp:null,gi:GR[s.grp]?GR[s.grp].ids.indexOf(s.id):0,created:s.created,st:s.st==='done'?'done':'run'})))}
+function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,named:s.named||0,grp:GR[s.grp]?s.grp:null,gi:GR[s.grp]?GR[s.grp].ids.indexOf(s.id):0,created:s.created,ai:s.ai||null,aiN:s.aiN||null,notes:s.notes?.length?s.notes.slice(-20):undefined,st:s.st==='done'?'done':'run'})))}
 // a phone looking in (or the computer, seen from the phone) saved its sessions: take in the ones it started, the names it
 // gave, and drop the ones it deleted. Nothing is killed here: the side that deleted a session ended it
 async function sessionsIn(d){const saved=(await APP.sessions.load()).sessions||[],home=ensureProject(ROOT);let n=0,gone=null;
@@ -594,9 +597,9 @@ const absOf=path=>path==='~'?APP.home:path.startsWith('~/')?APP.home+path.slice(
 const inTmux=s=>!!(st.tools.tmux&&s.tmux);
 const tmKickSoon=()=>setTimeout(tmWatch,300);
 async function spawnReal(s,args,attach){
-  if(inTmux(s)){if(!attach){const r=await APP.tmux.start({id:s.id,name:s.tmux,cwd:s.cwdAbs,args,cols:120,rows:32});if(r.error){s.st='done';s.msgs=[...s.msgs,{r:'n',x:r.error}];toast(r.error);paint();return false}}
+  if(inTmux(s)){if(!attach){const o={id:s.id,name:s.tmux,cwd:s.cwdAbs,args,cols:120,rows:32};let r=await APP.tmux.start({...o,ai:s.ai||null});if(r.gone&&s.ai){aiGone(s);saveSessions();r=await APP.tmux.start(o)}if(r.error){s.st='done';s.msgs=[...s.msgs,{r:'n',x:r.error}];toast(r.error);paint();return false}}
     tmWatch();if(paneOf(s)&&s.tab==='term')attachTerm(s);return true}
-  const t=xtermFor(s);const r=await APP.pty.spawn({id:s.id,cwd:s.cwdAbs,args,tmux:null,attach:false,cols:t?.cols||120,rows:t?.rows||32});
+  const t=xtermFor(s),o={id:s.id,cwd:s.cwdAbs,args,tmux:null,attach:false,cols:t?.cols||120,rows:t?.rows||32};let r=await APP.pty.spawn({...o,ai:s.ai||null});if(r.gone&&s.ai){aiGone(s);saveSessions();r=await APP.pty.spawn(o)}
   if(r.error){s.st='done';s.msgs=[...s.msgs,{r:'n',x:r.error}];toast(r.error);paint();return false}return true}
 // a session whose terminal is gone (SI or the computer restarted) picks up where it left off: the same conversation,
 // in a new tmux session of the same name. What you wrote goes along: to Claude Code as part of its start, to the others
@@ -696,7 +699,7 @@ function sdEnd(t){const d=SD;SD=null;if(!d||!d.on)return;d.g.remove();document.b
 
 /* starting sessions */
 function wsOpts(id){const p=PJ[id];return p&&p.br?`<label class="chk"><input type="checkbox" id="nswt" checked> Work in a new worktree</label><input type="text" id="nsb" value="agent/new-task" aria-label="Branch name" spellcheck="false"><p class="hint">Main stays untouched until you merge.</p>`:`<p class="hint">${esc(p?p.n:'This folder')} isn't a git repository, so the agent works in the folder directly.</p>`}
-function newH(id,ag,q,cwd){return `<div class="fld"><span class="lb">Agent</span><div class="seg ags" data-k="nsag" role="radiogroup" aria-label="Agent">${agentsAvail().map(k=>`<label><input type="radio" name="ag" value="${k}"${k===ag?' checked':''}><span>${logo(k)}${AG[k].s}</span></label>`).join('')}</div></div><div class="fld"><label class="lb" for="nsp">Project</label>${pickerH('nsp',id,'Project')}${cwd&&PJ[id]&&cwd!==PJ[id].path?`<p class="hint">Starts in <span class="mono">${esc(cwd)}</span></p>`:''}</div><div class="fld" id="nsw">${wsOpts(id)}</div><div class="fld"><label class="lb" for="nsq" id="nsl">${ag==='shell'?'First command':'First message'}</label><textarea id="nsq" rows="4" placeholder="${ag==='shell'?'For example git status':'What should it do?'}">${esc(q)}</textarea></div>${auWhenH()}<div class="dact"><span class="kh" aria-hidden="true"><kbd>${MOD}</kbd><kbd>Enter</kbd> starts it</span><button type="button" class="btn gh" data-a="close">Cancel</button><button type="submit" class="btn pri">Start session</button></div>`}
+function newH(id,ag,q,cwd){return `<div class="fld"><span class="lb">Agent</span><div class="seg ags" data-k="nsag" role="radiogroup" aria-label="Agent">${agentsAvail().map(k=>`<label><input type="radio" name="ag" value="${k}"${k===ag?' checked':''}><span>${logo(k)}${AG[k].s}</span></label>`).join('')}</div></div>${aiFieldH(ag)}<div class="fld"><label class="lb" for="nsp">Project</label>${pickerH('nsp',id,'Project')}${cwd&&PJ[id]&&cwd!==PJ[id].path?`<p class="hint">Starts in <span class="mono">${esc(cwd)}</span></p>`:''}</div><div class="fld" id="nsw">${wsOpts(id)}</div><div class="fld"><label class="lb" for="nsq" id="nsl">${ag==='shell'?'First command':'First message'}</label><textarea id="nsq" rows="4" placeholder="${ag==='shell'?'For example git status':'What should it do?'}">${esc(q)}</textarea></div>${auWhenH()}<div class="dact"><span class="kh" aria-hidden="true"><kbd>${MOD}</kbd><kbd>Enter</kbd> starts it</span><button type="button" class="btn gh" data-a="close">Cancel</button><button type="submit" class="btn pri">Start session</button></div>`}
 function resH(){return `<div class="fld"><input type="text" class="sans" id="rq" placeholder="Filter, or paste a session ID" aria-label="Filter sessions, or paste a session ID" autocomplete="off" spellcheck="false" value="${esc(st.rq)}" autofocus></div><div class="rlist" id="rlist" role="listbox" aria-label="Sessions">${resRows()}</div><div class="dact"><button type="button" class="btn gh" data-a="close">Cancel</button><button type="submit" class="btn pri" id="rgo"${st.rsel?'':' disabled'}>${st.rsel&&st.rsel[0]==='t'?'Attach':'Resume'}</button></div>`}
 function newSess(id,ag=st.lag||'claude',q='',cwd='',mode='new'){id=id||R().s?.p||st.lp||P[0]?.id;st.ncwd=cwd;st.nst=mode;st.rsel=null;st.rq='';st.nsa=[id,ag,q,cwd];
   openModal(`<form class="dlg glow" id="nsf" aria-label="Start or resume a session">${dhd(mode==='resume'?'Resume a session':'New session','nsh')}<div class="seg dtabs" data-k="nst" role="tablist" aria-label="New or existing session"><button type="button" role="tab" class="${mode==='new'?'on':''}" aria-selected="${mode==='new'}" data-a="nstab" data-v="new">${ic('new')}New</button><button type="button" role="tab" class="${mode==='resume'?'on':''}" aria-selected="${mode==='resume'}" data-a="nstab" data-v="resume">${ic('history')}Resume</button></div><div id="nsbody">${mode==='resume'?resH():newH(id,ag,q,cwd)}</div></form>`);
@@ -732,7 +735,9 @@ async function resumeSess(x){if(!x)return;
   if(APP&&x.id){const dup=S.find(s=>s.real&&s.sid===x.id&&s.st!=='done');if(dup){closeModal();go('session-'+dup.id);toast('That conversation is already open');return}
     if(st.tools.tmux){const ti=((await APP.tmux.info()).list||[]).find(t=>t.sid===x.id);if(ti){const s=adopt(ti);saveSessions();tmWatch();closeModal();go('session-'+s.id);toast(`Found it running in tmux ${ti.name}`);return}}}const rel=APP?tilde(x.cwd):(x.cwd||'~'),top=rel.split('/')[1]||'',p=(top&&PJ[pid(top)])||ensureProject(ROOT);
   const id=(APP?'r':'n')+Date.now().toString(36)+(++st.nid),ag=x.tmux?(/^(claude|codex)$/.test(x.cmd)?x.cmd:'shell'):x.agent;
-  const s=mk({id,ag,p:p.id,t:x.title?ttl(x.title):`${AG[ag].s} in ${p.n}`,br:x.branch||p.br,cwd:rel!==p.path?rel:'',tmux:x.tmux||'si-'+id.slice(-6),foreign:x.tmux?1:0,sid:x.id||null,st:'run',created:Date.now(),tab:x.tmux||ag==='shell'?'term':'chat'});
+  // a conversation SI started on an AI goes on on the same one
+  const was=!x.tmux&&x.id?S.find(o=>o.real&&o.sid===x.id&&o.ag===ag&&o.ai):null;
+  const s=mk({id,ag,p:p.id,t:x.title?ttl(x.title):`${AG[ag].s} in ${p.n}`,br:x.branch||p.br,cwd:rel!==p.path?rel:'',tmux:x.tmux||'si-'+id.slice(-6),foreign:x.tmux?1:0,sid:x.id||null,st:'run',created:Date.now(),tab:x.tmux||ag==='shell'?'term':'chat',ai:was?was.ai:null,aiN:was?was.aiN:null});
   if(APP){s.real=1;s.cwdAbs=x.cwd||APP.home;S.unshift(s);SS[id]=s;closeModal();go('session-'+id);
     const args=x.tmux?[]:ag==='claude'?['claude','--resume',x.id]:['codex','resume',x.id];
     if(await spawnReal(s,args,!!x.tmux)){toast(x.tmux?`Attached to ${x.tmux}`:'Resumed');saveSessions();if(s.tab==='chat')pollTranscript(s)}return}
@@ -744,7 +749,7 @@ const slug=q=>q.toLowerCase().replace(/[^a-z0-9\s-]/g,'').trim().split(/\s+/).sl
 const ttl=q=>{const w=q.replace(/[.?!\n].*$/s,'').split(/\s+/),t=w.slice(0,6).join(' ');return t.charAt(0).toUpperCase()+t.slice(1)+(w.length>6?'…':'')};
 async function startSession(o){const p=PJ[o.pid]||ensureProject(ROOT),id=(APP?'r':'n')+Date.now().toString(36)+(++st.nid),q=(o.q||'').trim(),ag=o.ag;
   const br=o.wt?(o.br||'agent/'+slug(q)):p.br,wt=o.wt?`~/.agents/worktrees/${p.id}-${br.split('/').pop()}`:null;
-  const s=mk({id,ag,p:p.id,t:o.t?o.t:q?ttl(q):ag==='shell'?`Terminal in ${(o.cwd||p.path).split('/').pop()||'Home'}`:`${AG[ag].s} in ${p.n}`,br,wt,cwd:o.cwd&&o.cwd!==p.path?o.cwd:'',tmux:'si-'+id.slice(-6),st:'run',created:Date.now(),tab:ag==='shell'?'term':'chat'});
+  const s=mk({id,ag,p:p.id,t:o.t?o.t:q?ttl(q):ag==='shell'?`Terminal in ${(o.cwd||p.path).split('/').pop()||'Home'}`:`${AG[ag].s} in ${p.n}`,br,wt,cwd:o.cwd&&o.cwd!==p.path?o.cwd:'',tmux:'si-'+id.slice(-6),st:'run',created:Date.now(),tab:ag==='shell'?'term':'chat',ai:o.ai||null,aiN:o.ai?o.aiN||null:null});
   if(APP){s.real=1;s.cwdAbs=absOf(o.cwd||p.path);
     if(o.wt){const r=await APP.worktree(absOf(p.path),br,absOf(wt));if(r.error){toast(r.error);return}s.cwdAbs=r.path;s.cwd=wt}
     S.unshift(s);SS[id]=s;if(o.quiet)paint();else{closeModal();go('session-'+id)}
@@ -756,15 +761,20 @@ async function startSession(o){const p=PJ[o.pid]||ensureProject(ROOT),id=(APP?'r
   if(q){s.msgs.push(Um(q));run(s,[Tm('Read',p.amd||'README.md',p.amd?'38 lines':'52 lines'),Tm('Search','project files','24 files'),A(`I've read ${p.amd?`the project's ${p.amd}`:"the README; there's no AGENTS.md here yet"} and looked around ${p.n}. My plan:\n- find the code this touches\n- make the change${s.wt?` on \`${s.br}\``:''}\n- run the checks before calling it done\nShall I go ahead?`)],'reply')}
   else{s.st='reply';s.since=Date.now();s.msgs.push(A(`Ready in ${p.n}${s.wt?` on \`${s.br}\``:''}. What should I work on?`));paint()}return id}
 function createSess(){if(st.nst==='resume'){if(!st.rsel)return toast('Pick a session to resume first.');return resumeSess(pickRes())}if(auCreate())return;const ag=$('input[name=ag]:checked').value,id=$('#nsp').value,wt=!!$('#nswt')?.checked,br=$('#nsb')?.value.trim()||'agent/new-task',q=$('#nsq').value.trim();
-  startSession({ag,pid:id,wt,br,q,cwd:st.ncwd&&st.ncwd!==PJ[id].path&&st.ncwd.startsWith(PJ[id].path)?st.ncwd:''})}
+  startSession({ag,pid:id,wt,br,q,...aiChosen(ag),cwd:st.ncwd&&st.ncwd!==PJ[id].path&&st.ncwd.startsWith(PJ[id].path)?st.ncwd:''})}
 
 /* picker: a searchable popover for choosing a project, in place of a native select */
 let PK=null;
+// other lists the picker shows, by the id of their field: {ph, label, list(q) -> [{id, h}], pick(id, button)}
+const PKS={};
 function pickerH(id,val,label){const p=PJ[val];return `<input type="hidden" id="${id}" value="${esc(val||'')}"><button type="button" class="pkb" id="${id}b" data-a="pk" data-v="${id}" aria-haspopup="listbox" aria-expanded="false" aria-label="${label}: ${esc(p?p.n:'none')}">${ic('folder')}<span>${esc(p?p.n:'Choose a project')}</span>${ic('chev','pkv')}</button>`}
 function openPicker(id){closePicker();const b=$('#'+id+'b');if(!b)return;b.setAttribute('aria-expanded','true');
-  const m=document.createElement('div');m.className='pkm';m.id='pkm';m.innerHTML=`<label class="pkq">${ic('search')}<input id="pkq" placeholder="Find a project" aria-label="Find a project" autocomplete="off" spellcheck="false"></label><div class="pkl" id="pkl" role="listbox" aria-label="Projects"></div>`;
+  const m=document.createElement('div');m.className='pkm';m.id='pkm';const src=PKS[id];m.innerHTML=`<label class="pkq">${ic('search')}<input id="pkq" placeholder="${src?src.ph:'Find a project'}" aria-label="${src?src.ph:'Find a project'}" autocomplete="off" spellcheck="false"></label><div class="pkl" id="pkl" role="listbox" aria-label="${src?src.label:'Projects'}"></div>`;
   document.body.append(m);PK={id,b,m,i:0,L:[]};pkRender(true);placePicker();M.pop(m,{y:PK.up?8:-8,scale:.97,d:.45,origin:PK.up?'50% 100%':'50% 0%'});M.items(m.querySelectorAll('.pko'),{max:12,y:4,stagger:.012,d:.35});$('#pkq').focus()}
-function pkRender(first){const q=($('#pkq')?.value||'').trim().toLowerCase(),cur=$('#'+PK.id)?.value;
+function pkRender(first){const q=($('#pkq')?.value||'').trim().toLowerCase(),cur=$('#'+PK.id)?.value,src=PKS[PK.id];
+  if(src){PK.L=src.list(q);if(first)PK.i=Math.max(0,PK.L.findIndex(x=>x.id===cur));PK.i=Math.max(0,Math.min(PK.i,PK.L.length-1));
+    $('#pkl').innerHTML=PK.L.length?PK.L.map((x,i)=>`<button type="button" class="pko${i===PK.i?' on':''}" role="option" aria-selected="${x.id===cur}" data-a="pko" data-v="${esc(x.id)}">${x.h}${x.id===cur?ic('check','pkc'):''}</button>`).join(''):`<p class="pke">Nothing matches “${esc(q)}”</p>`;
+    $('#pkl .pko.on')?.scrollIntoView({block:'nearest'});return}
   PK.L=P.filter(p=>!q||p.n.toLowerCase().includes(q)||(p.br||'').toLowerCase().includes(q));if(first)PK.i=Math.max(0,PK.L.findIndex(p=>p.id===cur));PK.i=Math.max(0,Math.min(PK.i,PK.L.length-1));
   $('#pkl').innerHTML=PK.L.length?PK.L.map((p,i)=>`<button type="button" class="pko${i===PK.i?' on':''}" role="option" aria-selected="${p.id===cur}" data-a="pko" data-v="${p.id}">${ic('folder')}<span class="pkn">${mark1(p.n,q?[q]:[])}</span>${p.br?`<small class="mono">${esc(p.br)}</small>`:''}${p.id===cur?ic('check','pkc'):''}</button>`).join(''):`<p class="pke">No project matches “${esc(q)}”</p>`;
   $('#pkl .pko.on')?.scrollIntoView({block:'nearest'})}
@@ -773,7 +783,7 @@ function placePicker(){const r=PK.b.getBoundingClientRect(),m=PK.m,w=Math.max(30
   m.style.width=w+'px';m.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+'px';m.style.maxHeight=Math.min(380,(up?r.top:below)-8)+'px';
   if(up){m.style.top='';m.style.bottom=(innerHeight-r.top+6)+'px'}else{m.style.bottom='';m.style.top=(r.bottom+6)+'px'}}
 function closePicker(back){if(!PK)return;const{m,b}=PK;PK=null;b.setAttribute('aria-expanded','false');M.out(m,()=>m.remove(),{y:0,scale:.98});if(back&&b.isConnected)b.focus()}
-function pickProj(v){if(!PK)return;const{id,b}=PK,p=PJ[v];if(!p)return;$('#'+id).value=v;b.querySelector('span').textContent=p.n;b.setAttribute('aria-label',`Project: ${p.n}`);closePicker(true);$('#'+id).dispatchEvent(new Event('change',{bubbles:true}))}
+function pickProj(v){if(!PK)return;const{id,b}=PK;if(PKS[id]){PKS[id].pick(v,b);closePicker(true);return}const p=PJ[v];if(!p)return;$('#'+id).value=v;b.querySelector('span').textContent=p.n;b.setAttribute('aria-label',`Project: ${p.n}`);closePicker(true);$('#'+id).dispatchEvent(new Event('change',{bubbles:true}))}
 
 /* attaching: the paperclip opens Files in a pick mode; what you pick comes back as chips */
 const attH=(s,rm='attrm')=>s.att.map((a,i)=>a.img?`<span class="im" title="${esc(a.p||a.n)}"><img src="${esc(srcOf(a))}" alt="${esc(a.n)}"><button class="x" data-a="${rm}" data-v="${i}" aria-label="Remove image">${ic('x')}</button></span>`:`<span title="${esc(a.p||a.n)}">${ic(a.d?'folder':'file')}${esc(a.n)}<button class="x" data-a="${rm}" data-v="${i}" aria-label="Remove ${esc(a.n)}">${ic('x')}</button></span>`).join('');
@@ -1029,7 +1039,7 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.name==='glass'){M.seg(t.closest('.seg'));PREF.glass=t.value;savePrefs();applyLook();const g=$('#gaset');if(g)g.hidden=t.value==='solid'}
   else if(t.id==='nsp'){$('#nsw').innerHTML=wsOpts(t.value);const q=$('#nsq').value;if(q&&$('#nsb'))$('#nsb').value='agent/'+slug(q)}
   else if(t.id==='nswt'){$('#nsb').hidden=!t.checked;$('#nsw .hint').hidden=!t.checked}
-  else if(t.name==='ag'){M.seg(t.closest('.seg'));const sh=t.value==='shell';$('#nsl').textContent=sh?'First command':'First message';$('#nsq').placeholder=sh?'For example git status':'What should it do?'}});
+  else if(t.name==='ag'){M.seg(t.closest('.seg'));aiFieldSet(t.value);const sh=t.value==='shell';$('#nsl').textContent=sh?'First command':'First message';$('#nsq').placeholder=sh?'For example git status':'What should it do?'}});
 document.addEventListener('submit',e=>{if(e.target.classList?.contains('note')){e.preventDefault();memSave(e.target);return}const f=e.target.id;if(f==='nsf'){e.preventDefault();createSess()}else if(f==='mf'){e.preventDefault();MAIN.wait?mainStop():mainAsk($('#mq').value)}else if(f==='skf'){e.preventDefault();skSubmit()}else if(f==='setf'){e.preventDefault();closeModal()}});
 document.addEventListener('dblclick',e=>{const nx=e.target.closest('.note:not(.ed) .nx');if(nx){const n=nx.closest('.note');memEdit(n.dataset.p,n.dataset.k);return}const r=e.target.closest('#rlist .rr');if(r){st.rsel=r.dataset.v;createSess();return}
   const n=e.target.closest('#slist a.nr[data-s] .t');if(n){e.preventDefault();getSelection()?.removeAllRanges();renStart(SS[n.parentNode.dataset.s])}});
@@ -1078,4 +1088,4 @@ document.addEventListener('pointerdown',e=>{if(e.target.closest('.keys button'))
     for(const o of DEMO_SESSIONS(T0)){const s=mk(o);if(o.tab)s.tab=o.tab;S.push(s);SS[s.id]=s}
     const s2=SS.s2;s2.iv=setInterval(()=>{const m=s2.msgs.find(x=>x.run);if(!m){clearInterval(s2.iv);return}s2.prog=Math.min(58,s2.prog+3);m.d=`${s2.prog} of 58 tests`;
       if(s2.prog>=58){m.run=false;m.d='58 passed';clearInterval(s2.iv);run(s2,[A('All 58 tests pass. Before I call it done I want to time a dry run against the database, which needs network access.'),PERM2],'review')}else{if(R().s===s2)paintSession(s2)}},1800)}
-  autoBoot();MAIN.p=ensureProject(ROOT).id;st.lp=P[0]?.id||'';view()})();
+  aiBoot();autoBoot();MAIN.p=ensureProject(ROOT).id;st.lp=P[0]?.id||'';view()})();

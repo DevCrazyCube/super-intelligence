@@ -30,6 +30,8 @@ which one needs you.
   buttons.
 - **[SI, the agent over the agents](#the-si-tab).** Claude Code running as SI sees every session, reads their
   terminals and transcripts, and starts and steers them. Ask it *What needs me?*
+- **[Any AI](#any-ai).** Your subscription, an API key, or models on this computer, each in the agent that can
+  reach it.
 - **[Connectors, schedules and a morning briefing](#connectors-schedules-and-the-morning-briefing).** One list of
   services for every agent, sessions that start by themselves, and a note each morning on what needs you.
 - **[Memory](#memory).** SI keeps short notes on how you work and on each project, and shows you every one.
@@ -156,11 +158,11 @@ it, and a session can be started there in one click.
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.webp"><img src="docs/agents-light.webp" alt="Agents: the tools Claude Code, Codex and Gemini CLI, each with how many of your skills it can see and Link missing skills, then Connectors with none yet and Add connector, Skills with 6 skills, and Memory with 2 notes about you and 2 projects" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.webp"><img src="docs/agents-light.webp" alt="Agents, with AI first: Claude and ChatGPT, your subscriptions in Claude Code and Codex, both signed in; Google, your Google account in Gemini CLI, with Sign in; OpenRouter, a key ending 4f2a for kimi-k3 in Claude Code; and Ollama, 3 models on this computer, in Codex. Below them the tools Claude Code, Codex and Gemini CLI, each with how many of your skills it can see and Link missing skills, then Connectors with Add connector" width="100%"></picture></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/skills-dark.webp"><img src="docs/skills-light.webp" alt="Skills: how many tokens of skill descriptions Claude Code and Codex load into every session, a filter, and each skill with its description, its token cost and a switch for each tool" width="100%"></picture></td>
   </tr>
   <tr>
-    <td align="center"><b>Agents</b><br>One set of instructions, skills and connectors for all</td>
+    <td align="center"><b>Agents</b><br>Your AIs, and one set of skills and connectors for all</td>
     <td align="center"><b>Skills</b><br>What each costs, on or off per tool</td>
   </tr>
 </table>
@@ -168,6 +170,20 @@ it, and a session can be started there in one click.
 SI keeps one hub in `~/.agents`: an `AGENTS.md` every agent reads, and a `skills` folder linked into Claude Code's
 and Codex's own. Skills shows what each skill costs in every session, lets you switch skills off per tool, and adds
 new ones: write one, pull one from a GitHub link, or pick a folder.
+
+## Any AI
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/ai-dark.webp"><img src="docs/ai-light.webp" alt="Add AI over the Agents page, on the API key tab of Subscription, API key and On this computer: a box to find a provider, then providers with their logos, Anthropic in Claude Code, OpenAI in Codex, Google Gemini API in Gemini CLI, and OpenRouter in Claude Code and Codex, picked. Below, Runs in Claude Code or Codex, the API key hidden as dots next to Get a key, Kept in ~/.config/SI, readable only by you, and the model moonshotai/kimi-k3 with two suggestions. The button says Add" width="100%"></picture>
+
+Each agent starts on its own sign-in: Claude Code on your Claude subscription, Codex on ChatGPT, Gemini CLI on your
+Google account, and Agents shows whether each is signed in. **Add AI** gives them other ways in: an API key from
+Anthropic, OpenAI, the Gemini API, OpenRouter, DeepSeek, Kimi, Z.ai, Qwen, MiniMax, Mistral or xAI, an address of
+your own that speaks the Anthropic or OpenAI API, or the models in Ollama, LM Studio or another server on this
+computer. New session then has an AI field under Agent, and the session's header names the AI it runs on.
+
+A key stays in SI's own folder, readable only by you and encrypted when your desktop has a keyring; the window only
+ever sees its last four characters. A session gets the key from a file that is deleted as the agent starts, never
+from a command line or tmux. SI checks a key when you add or change it, by asking the provider for its list of models.
 
 ## Connectors, schedules and the morning briefing
 
@@ -419,16 +435,19 @@ flowchart LR
 
 ## Your data
 
-- SI makes no network requests of its own, with two exceptions: adding a skill from a GitHub link runs a shallow
-  `git clone` of it, with the credentials git already has, and phone pings, if you turn them on, go to ntfy.sh.
-- The agents do what they always do: Claude Code, Codex and Gemini talk to their own services, and to the connectors
-  you add.
+- SI makes no network requests of its own, with three exceptions: adding a skill from a GitHub link runs a shallow
+  `git clone` of it, with the credentials git already has; adding or changing an API key asks that provider for its
+  list of models, with the key; and phone pings, if you turn them on, go to ntfy.sh. Looking for model servers on this
+  computer only asks `localhost`.
+- The agents do what they always do: Claude Code, Codex and Gemini talk to their own services, or to the AI you
+  started them on, and to the connectors you add.
 - Where SI keeps things:
   - sessions in `~/.agents/si/sessions.json`, SI's workspace in `~/.agents/si/main`, its notes in
     `~/.agents/si/memory`, pasted screenshots in `~/.agents/si/pastes`;
   - sessions on a schedule and their runs in `~/.agents/si/automations`, with a timer each in
     `~/.config/systemd/user` (`si-auto-<name>`), and the connector list in `~/.agents/connectors.json`;
   - paired phones in `~/.ssh/authorized_keys` (marked `si-phone`) and `~/.agents/si/phone.json`;
+  - the AIs you add in `~/.config/SI/ais.json`, and their keys in `~/.config/SI/ai-keys.json`, readable only by you;
   - the shared instructions and skills in `~/.agents`, and settings in the app's local storage. The trash is the
     standard `~/.local/share/Trash`.
 
@@ -439,7 +458,7 @@ flowchart LR
 | App | Electron 42, with the interface in plain HTML, CSS and JavaScript: no framework, no bundler, no npm packages |
 | Sessions | tmux, and a small Python helper for terminals |
 | Graphics | three.js for SI, a WebGL2 fluid simulation for the paint, GSAP for motion |
-| Logos | Connector logos from [Simple Icons](https://simpleicons.org) (CC0) |
+| Logos | Connector and AI provider logos from [Simple Icons](https://simpleicons.org) (CC0) |
 | Terminal | xterm.js |
 | Type | Figtree and JetBrains Mono, bundled |
 | Desktop | Hyprland's socket and `hyprctl` for glass and placing windows; X11 directly |

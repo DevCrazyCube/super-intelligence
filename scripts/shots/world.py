@@ -734,6 +734,12 @@ def menu(c):
     }, indent=1))
 
 
+def sign_ins():
+    """The agents' own sign-ins, made up: Claude Code and Codex are signed in, Gemini CLI isn't (clis.py reads these)"""
+    put(H / '.claude/.credentials.json', json.dumps({'claudeAiOauth': {'accessToken': 'made-up-for-the-pictures'}}))
+    put(H / '.codex/auth.json', json.dumps({'tokens': {'access_token': 'made-up-for-the-pictures'}}))
+
+
 def stand_ins():
     """Stand-ins for the agent CLIs, so SI finds them on PATH, and for what connectors and scheduled sessions run
     (clis.py). They never call a real agent, systemd or the desktop's notifications."""
@@ -749,5 +755,5 @@ if __name__ == '__main__':
     H.mkdir(parents=True)
     orbit(); fieldnotes(); pixel_garden(); dotfiles()
     conv = conversations()
-    skills(); pictures(); sessions(conv); menu(conv); si_main(memory()); stand_ins()
+    skills(); pictures(); sessions(conv); menu(conv); si_main(memory()); sign_ins(); stand_ins()
     print(H)
