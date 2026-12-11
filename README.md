@@ -26,10 +26,14 @@ which one needs you.
 
 - **[Every session in one place](#sessions).** Claude Code, Codex, Gemini CLI or a shell, in any project: read as a
   chat, used as the real terminal, with what each one changed.
+- **[Pages and live artifacts](#browser-and-live-artifacts).** A Browser tab in each session opens what its agent
+  publishes, writes or serves, and follows a doc or artifact as the agent changes it.
 - **[Questions answered from the chat](#answering-from-the-chat).** When an agent stops to ask, its options become
   buttons.
 - **[SI, the agent over the agents](#the-si-tab).** Claude Code running as SI sees every session, reads their
   terminals and transcripts, and starts and steers them. Ask it *What needs me?*
+- **[A first look](#sis-first-look).** On a new computer SI looks around once, when you say so, and learns your
+  projects and notes. A starter pack of working rules and skills comes with it.
 - **[Any AI](#any-ai).** Your subscription, an API key, or models on this computer, each in the agent that can
   reach it.
 - **[Connectors, schedules and a morning briefing](#connectors-schedules-and-the-morning-briefing).** One list of
@@ -353,8 +357,8 @@ terminal, with their normal permission prompts. An agent SI can't find is left o
 Download the package from the [latest release](https://github.com/DevCrazyCube/super-intelligence/releases/latest) and install it:
 
 ```sh
-curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.3.0/si-0.3.0-1-any.pkg.tar.zst
-sudo pacman -U si-0.3.0-1-any.pkg.tar.zst
+curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.4.0/si-0.4.0-1-any.pkg.tar.zst
+sudo pacman -U si-0.4.0-1-any.pkg.tar.zst
 ```
 
 pacman installs what SI depends on (`electron42` and `tmux` come from Arch's own repositories) and then SI itself:
@@ -364,7 +368,7 @@ To build the package yourself instead, the release has its `PKGBUILD`, which bui
 
 ```sh
 mkdir si && cd si
-curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.3.0/PKGBUILD
+curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.4.0/PKGBUILD
 makepkg -si
 ```
 
@@ -387,9 +391,9 @@ everything except the glass and SI on the desktop is plain Electron and tmux.
 ### On your phone
 
 The Android app is in the same release:
-[si-phone-0.1.2-arm64.apk](https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.3.0/si-phone-0.1.2-arm64.apk).
+[si-phone-0.1.3-arm64.apk](https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.4.0/si-phone-0.1.3-arm64.apk).
 Open that link on the phone, allow your browser to install apps when Android asks, and install it. It needs
-Android 7.0 or later on a 64-bit ARM phone; on the computer, SI 0.3.0 or later, an SSH server (`sudo systemctl enable --now
+Android 7.0 or later on a 64-bit ARM phone; on the computer, SI 0.4.0 or later, an SSH server (`sudo systemctl enable --now
 sshd`) and [Tailscale](https://tailscale.com) on both. Then pair them: on the computer, Settings → Phone → Pair, and
 scan the code SI shows with the phone. A newer APK installs over the old one and keeps the pairing.
 
@@ -566,5 +570,5 @@ them are stand-ins that never call a real model, SI's answer in the SI tab is sc
 
 [MIT](LICENSE). The bundled fonts and libraries keep their own licenses, next to them in `ui/vendor/`.
 
-<sub>Pictures made 2026-12-11 from SI 0.3.0; the phone and the two recordings 2026-12-10 from SI 0.2.0. Claude Code is a product of Anthropic, Codex of OpenAI and Gemini CLI
+<sub>Pictures made 2026-12-11 from SI 0.4.0; the phone and the two recordings 2026-12-10 from SI 0.2.0. Claude Code is a product of Anthropic, Codex of OpenAI and Gemini CLI
 of Google; SI is not made by or affiliated with any of them.</sub>

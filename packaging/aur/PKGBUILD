@@ -1,6 +1,6 @@
 # Maintainer: DevCrazyCube <152180587+DevCrazyCube@users.noreply.github.com>
 pkgname=si
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc='Run AI coding agents in one place, with chat and terminal views and a file manager'
 arch=('any')
