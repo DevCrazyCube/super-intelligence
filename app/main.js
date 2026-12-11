@@ -361,19 +361,6 @@ ipcMain.handle('skills:toggle', async (_e, name, tool, on) => {
     return { ok: true };
   } catch (e) { return err(e) }
 });
-ipcMain.handle('hub:files', async () => {
-  const files = [];
-  async function walk(d, rel, depth) {
-    for (const e of await fsp.readdir(d, { withFileTypes: true }).catch(() => [])) {
-      if (depth === 0 && ['skills', 'worktrees', 'si'].includes(e.name)) continue;
-      const r = rel ? rel + '/' + e.name : e.name;
-      if (e.isDirectory() && depth < 2) await walk(path.join(d, e.name), r, depth + 1);
-      else if (e.isFile() && /\.(md|json|toml|ya?ml|txt)$/i.test(e.name)) files.push({ rel: r, size: (await fsp.stat(path.join(d, e.name))).size });
-    }
-  }
-  await walk(HUB, '', 0);
-  return { files: files.sort((a, b) => (a.rel === 'AGENTS.md' ? -1 : b.rel === 'AGENTS.md' ? 1 : a.rel.localeCompare(b.rel))) };
-});
 // with a phone looking in, the window and the phone each save the sessions they know. A save keeps any session its
 // saver hadn't heard of yet, so two saves crossing each other don't lose one, and tells the others what it removed
 const knew = new Map(), who = e => (e && e.remote) || 'w';

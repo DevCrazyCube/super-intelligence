@@ -27,7 +27,7 @@ const STL={approve:'Needs approval',reply:'Waiting for your reply',run:'Working'
 const needs=s=>s.st==='approve'||s.st==='reply';
 const stDot=s=>s.st==='run'?`<span class="alive" title="${STL.run}"></span><span class="sr">${STL.run}</span>`:needs(s)?`<span class="dot nd"></span><span class="sr">${STL[s.st]}</span>`:s.st==='review'?`<span class="dot rev"></span><span class="sr">${STL.review}</span>`:'';
 const pid=n=>n.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'home';
-const st={mt:0,nst:'new',rq:'',rsel:null,skt:'write',pq:'',sf:'all',sq:'',edit:false,nid:0,cfm:null,lq:'',lag:'claude',lp:'',lwt:true,tid:0,tools:{claude:true,codex:true,gemini:false,tmux:true}};
+const st={mt:0,nst:'new',rq:'',rsel:null,skt:'write',pq:'',sf:'all',sq:'',nid:0,cfm:null,lq:'',lag:'claude',lp:'',lwt:true,tid:0,tools:{claude:true,codex:true,gemini:false,tmux:true}};
 const UNDO={};
 let P=[],PJ={},S=[],SS={};
 // groups: sessions side by side on one page, as GR[id]={id,ids,focus}; each member also carries its group's id as s.grp
@@ -63,12 +63,10 @@ function ask(t,b,btn,fn,cls=''){st.cfm=fn;openModal(`<div class="dlg glow" role=
 
 /* routes */
 const TABS=[['home','SI','orbit'],['files','Files','folder'],['agents','Agents','agents']];
-let FK=[];
 const R=()=>{const h=location.hash.slice(1)||'home';
   if(h.startsWith('session-')&&SS[h.slice(8)]){const s=SS[h.slice(8)];return {v:'s',s,g:GR[s.grp],tab:''}}
   if(h.startsWith('group-')&&GR[h.slice(6)]){const g=GR[h.slice(6)];return {v:'s',g,s:SS[g.focus]||SS[g.ids[0]],tab:''}}
   if(h.startsWith('project-')&&PJ[h.slice(8)])return {v:'project',p:PJ[h.slice(8)],tab:'files'};
-  if(h.startsWith('file-')&&FK.find(f=>f.k===h.slice(5)))return {v:'file',f:FK.find(f=>f.k===h.slice(5)),tab:'agents'};
   if(h==='skills')return {v:'skills',tab:'agents'};
   if(h==='memory')return {v:'memory',tab:'agents'};
   if(h==='projects')return {v:'files',tab:'files'};
@@ -100,7 +98,7 @@ function side(){const r=R(),nn=S.filter(needs).length;
   if(seen.size)$('#slist').querySelectorAll('a.nr').forEach(a=>{if(!seen.has(a.getAttribute('href')))M.slideIn(a.parentNode)})}
   M.ind($('#nav'));M.ind($('#slist'));
   $('#sfoot').innerHTML=`<button class="nr" data-a="settings">${ic('tune')}Settings</button>`+(APP?`<p>SI ${esc(APP.version)} on ${esc(APP.host||'this machine')}</p>`:`<div class="use">${logo('claude')}<span>Claude</span><span class="num">62%</span><div class="bar"><i style="width:62%"></i></div></div><div class="use">${logo('codex')}<span>Codex</span><span class="num">41%</span><div class="bar"><i style="width:41%"></i></div></div><p>Of each 5-hour limit, sample numbers. The sessions are scripted; the folders are yours.</p>`);
-  $('#ttl').textContent=r.title||(r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='file'?r.f.rel:r.v==='skills'?'Skills':r.v==='memory'?'Memory':TABS.find(t=>t[0]===r.tab)[1]);schedPaint(r);topPaint()}
+  $('#ttl').textContent=r.title||(r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='skills'?'Skills':r.v==='memory'?'Memory':TABS.find(t=>t[0]===r.tab)[1]);schedPaint(r);topPaint()}
 
 const hdr=o=>`${o.back?`<a class="back" href="#${o.back[0]}">${ic('back')}${o.back[1]}</a>`:''}<header class="ph"><div><h1>${o.t}</h1>${o.sub?`<p class="sub">${o.sub}</p>`:''}</div>${o.act?`<div class="acts">${o.act}</div>`:''}</header>`;
 const ING={Recalled:'Recalling',Remembered:'Remembering',Forgot:'Forgetting',Read:'Reading',Edit:'Editing',Create:'Creating',Search:'Searching',Ran:'Running',Write:'Writing',Bash:'Running',Grep:'Searching',Glob:'Searching'};
@@ -293,11 +291,9 @@ V.project=r=>fmH();
 /* agents */
 let SK=[],LK={cl:false,cx:false},HUB=[];
 function initAgentsDemo(){SK=SKD.map(([n,tok,d])=>({n,tok,d,aws:/aws|amazon/.test(n),cl:!MISS.includes(n)?'copy':null,cx:null}));
-  HUB=Object.keys(HUB_FILES).map(rel=>({rel,txt:HUB_FILES[rel],sample:1,d:{'AGENTS.md':'Global instructions for every agent','mcp.json':'MCP servers, written into each tool’s config','prompts/review-branch.md':'Saved prompt','prompts/write-tests.md':'Saved prompt','memory/machine.md':'Shared memory','memory/preferences.md':'Shared memory'}[rel]}));
-  FK=HUB.map((f,i)=>({...f,k:'f'+i}));initMemory()}
-async function initAgentsApp(){const [s,h]=await Promise.all([APP.skills(),APP.hubFiles(),initMemory()]);
-  SK=(s.skills||[]).map(x=>({n:x.name,tok:x.tokens,d:x.desc,aws:/aws|amazon/.test(x.name),cl:x.claude,cx:x.codex}));
-  HUB=(h.files||[]).map(f=>({rel:f.rel,size:f.size,d:f.size!=null?KiB(f.size):''}));FK=HUB.map((f,i)=>({...f,k:'f'+i}))}
+  HUB=Object.keys(HUB_FILES).map(rel=>({rel,txt:HUB_FILES[rel]}));initMemory()}
+async function initAgentsApp(){const [s]=await Promise.all([APP.skills(),initMemory()]);
+  SK=(s.skills||[]).map(x=>({n:x.name,tok:x.tokens,d:x.desc,aws:/aws|amazon/.test(x.name),cl:x.claude,cx:x.codex}))}
 const tok=k=>SK.filter(x=>x[k]).reduce((t,x)=>t+x.tok,0);
 const toolRow=(k,a,n,state,act)=>`<div class="row tool">${logo(a,'l20')}<div class="rm"><b>${n}</b><small class="wrap">${state}</small></div>${act}</div>`;
 V.agents=()=>{const cl=SK.filter(x=>x.cl).length,cx=SK.filter(x=>x.cx).length,miss=k=>SK.filter(x=>!x[k]).length,copies=SK.filter(x=>x.cl==='copy').length;
@@ -308,8 +304,7 @@ V.agents=()=>{const cl=SK.filter(x=>x.cl).length,cx=SK.filter(x=>x.cx).length,mi
 <section class="sec first"><div class="sh"><h2>Tools</h2></div><div class="box">${toolRow('cl','claude','Claude Code',clState,st.tools.claude?linkBtn('cl',LK.cl||!miss('cl')):'')}${toolRow('cx','codex','Codex',cxState,st.tools.codex?linkBtn('cx',LK.cx||!miss('cx')):'')}${toolRow('gm','gemini','Gemini CLI',st.tools.gemini?'Installed. Gemini reads GEMINI.md, which SI can point at AGENTS.md.':'Not installed','')}</div></section>
 ${connSecH()}
 <section class="sec"><div class="sh"><h2>Skills</h2><button class="lk" data-a="addskill" style="margin-left:auto">${ic('plus')}Add skill</button></div><div class="box"><a class="row" href="#skills"><div class="rm"><b>${SK.length} skills</b><small>${SK.filter(x=>x.aws).length} are for AWS. Claude loads about ${tok('cl').toLocaleString('en')} tokens of their descriptions into every session.</small></div>${ic('chev','chev')}</a></div></section>
-<section class="sec"><div class="sh"><h2>Memory</h2></div><div class="box"><a class="row" href="#memory"><div class="rm"><b>${memLine()}</b><small>${memN()?`Kept in ${esc(MEM.dir)}. ${MEM.share?'Every agent reads them.':'Only SI reads them.'}`:'SI keeps what it learns about how you work and about each project.'}</small></div>${ic('chev','chev')}</a></div></section>
-<section class="sec"><div class="sh"><h2>Files</h2>${HUB.some(f=>f.sample)?'<span>Samples of what SI keeps here</span>':''}</div><div class="box">${FK.length?FK.map(f=>`<a class="row" href="#file-${f.k}">${fileIco(f.rel)}<div class="rm"><b class="mono">${esc(f.rel)}</b><small>${esc(f.d||'')}</small></div>${ic('chev','chev')}</a>`).join(''):`<div class="empty"><b>No hub files yet</b><p>Create AGENTS.md and every agent SI starts will read it.</p><p><button class="btn" data-a="mkhub">Create AGENTS.md</button></p></div>`}</div></section></div>`};
+<section class="sec"><div class="sh"><h2>Memory</h2></div><div class="box"><a class="row" href="#memory"><div class="rm"><b>${memLine()}</b><small>${memN()?`Kept in ${esc(MEM.dir)}. ${MEM.share?'Every agent reads them.':'Only SI reads them.'}`:'SI keeps what it learns about how you work and about each project.'}</small></div>${ic('chev','chev')}</a></div></section></div>`};
 const skrows=()=>{const q=st.sq.toLowerCase(),L4=SK.filter(x=>(st.sf==='all'||(st.sf==='aws')===x.aws)&&(x.n+x.d).toLowerCase().includes(q));
   const t=(x,k,l)=>`<span class="tg-c"><button class="tg" data-a="tg" data-v="${esc(x.n)}" data-k="${k}" aria-pressed="${!!x[k]}" aria-label="${esc(x.n)} for ${l}"${APP&&x[k]==='copy'?' disabled title="A separate copy; remove it from the tool folder to link it"':''}></button></span>`;
   return `<div class="skh"><span>Skill</span><span class="tk">Tokens</span><span>Claude</span><span>Codex</span><span class="rmh"></span></div>${L4.length?L4.map(x=>`<div class="row sk"><div class="rm"><b>${esc(x.n)}</b><small>${esc(x.d)}</small></div><span class="tk num">${x.tok}</span>${t(x,'cl','Claude Code')}${t(x,'cx','Codex')}<button class="ib" data-a="skrm" data-v="${esc(x.n)}" aria-label="Remove ${esc(x.n)}">${ic('trash')}</button></div>`).join(''):'<div class="empty"><b>No skills match</b></div>'}`};
@@ -368,10 +363,6 @@ async function memDel(p,k){const i=memAt(p,k),x=memOf(p)[i];st.medit=null;if(!x)
 async function memShare(b){const on=!MEM.share;b.setAttribute('aria-pressed',on);
   if(APP){const r=await APP.memory.share(on);if(r.error){b.setAttribute('aria-pressed',!on);return toast(r.error)}await initAgentsApp()}else MEM.share=on;
   toast(on?'Every agent now reads these notes':'Only SI reads these notes now')}
-async function fileText(f){if(f.txt!=null)return f.txt;if(APP){const r=await APP.readText(APP.home+'/.agents/'+f.rel,1<<20);f.txt=r.text??'';return f.txt}return ''}
-const fbody=f=>st.edit?`<textarea id="fta" aria-label="Edit ${esc(f.rel)}" spellcheck="false">${esc(f.txt??'')}</textarea>`:`<pre>${esc(f.txt??'Loading…')}</pre>`;
-V.file=r=>{const f=r.f;if(f.txt==null)fileText(f).then(()=>{if(R().f===f)$('#fv').innerHTML=fbody(f)});
-  return `<div class="page">${hdr({back:['agents','Agents'],t:`<span class="mono" style="font-size:24px">${esc(f.rel.split('/').pop())}</span>`,sub:`~/.agents/${esc(f.rel)}${f.d&&f.sample?`. ${esc(f.d)}.`:''}`,act:st.edit?'<button class="btn gh" data-a="fcancel">Cancel</button><button class="btn pri" data-a="fsave">Save</button>':'<button class="btn" data-a="fcopytext">Copy</button><button class="btn" data-a="fedit">Edit</button>'})}<div class="box fview" id="fv">${fbody(f)}</div></div>`};
 
 /* sessions */
 const mk=o=>({tab:'chat',files:[],msgs:[],busy:false,auto:false,q:[],att:[],draft:'',fi:0,open:new Set(),since:Date.now(),...o});
@@ -484,7 +475,7 @@ function view(){const r=R();closePicker();sgClose();termLeft();if(r.v!=='home')M
   if(r.v==='s'){if(r.g&&location.hash.startsWith('#session-')){r.g.focus=r.s.id;history.replaceState(null,'','#group-'+r.g.id)}
     const L3=r.g?r.g.ids.map(i=>SS[i]).filter(Boolean):[r.s];main.innerHTML=r.g?`<div class="grp n${L3.length}">${L3.map(s=>paneH(s,s===r.s,1)).join('')}</div>`:paneH(r.s,true);L3.forEach(s=>setTab(s,was.has(s.id)))}
   else if(r.v==='project'){const p=r.p;main.innerHTML='';(async()=>{const n=p.node||await resolvePath(p.path);if(n){p.node=n;if(fm.cur!==n){fm.back.push(fm.cur);fm.fwd=[]}fm.cur=n;fm.sel.clear();if(APP)await ensure(n,true)}main.innerHTML=fmH();M.fade(main.firstElementChild,.3);M.segs(main);M.items($('#fmv').querySelectorAll('.it,.dr'));side()})();return}
-  else{st.edit=false;main.innerHTML=V[r.v](r);main.scrollTop=0;if(r.v==='files'&&APP&&fm.cur.c===undefined)fmGo(fm.cur,'keep');if(r.v==='home')size($('#mq'),240)}
+  else{main.innerHTML=V[r.v](r);main.scrollTop=0;if(r.v==='files'&&APP&&fm.cur.c===undefined)fmGo(fm.cur,'keep');if(r.v==='home')size($('#mq'),240)}
   const f=main.firstElementChild,ps=r.v==='s'?[...main.querySelectorAll('.pane[data-sid]')]:[];
   if(ps.some(p=>was.has(p.dataset.sid)))ps.forEach(p=>{if(!was.has(p.dataset.sid))M.fade(p,.3)});else if(r.v==='s'||r.v==='files')M.fade(f,.3);else M.page(f);if(r.v==='files')M.items($('#fmv')?.querySelectorAll('.it,.dr')||[]);side();requestAnimationFrame(()=>{M.segs(main);dispatchEvent(new Event('buddy:layout'))})}
 
@@ -963,11 +954,6 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'mshare':memShare(b);break;
   case 'awsoff':SK.forEach(x=>{if(x.aws)x.cl=null});view();toast('AWS skills turned off for Claude Code');break;
   case 'link':if(APP){APP.linkSkills(v==='cl'?'claude':'codex').then(async r=>{if(r.error)return toast(r.error);await initAgentsApp();view();toast(`Linked ${r.linked} skill${r.linked===1?'':'s'} into ${v==='cl'?'Claude Code':'Codex'}`)});break}LK[v]=true;SK.forEach(x=>{if(!x[v])x[v]='link'});view();toast(`${v==='cl'?'Claude Code':'Codex'} linked`);break;
-  case 'mkhub':APP.writeText(APP.home+'/.agents/AGENTS.md',AGENTS_MD).then(async r=>{if(r.error)return toast(r.error);await initAgentsApp();view();toast('AGENTS.md created')});break;
-  case 'fedit':st.edit=true;$('#main').innerHTML=V.file(r);$('#fta').focus();break;
-  case 'fcancel':st.edit=false;$('#main').innerHTML=V.file(r);break;
-  case 'fsave':{const t=$('#fta').value;const done=()=>{r.f.txt=t;const h=HUB.find(x=>x.rel===r.f.rel);if(h)h.txt=t;st.edit=false;$('#main').innerHTML=V.file(r);toast('Saved')};if(APP)APP.writeText(APP.home+'/.agents/'+r.f.rel,t).then(x=>x.error?toast(x.error):done());else done()}break;
-  case 'fcopytext':navigator.clipboard.writeText(r.f.txt||'').then(()=>toast('Copied'),()=>toast('Copying was blocked. Use Edit and select the text instead.'));break;
   /* file manager */
   case 'fback':fmBack();break;case 'ffwd':fmFwd();break;case 'fup':fmUp();break;
   case 'fview':fm.view=v||(fm.view==='icons'?'details':'icons');fmPaint();M.items($('#fmv').querySelectorAll('.it,.dr'),{stagger:.008});break;

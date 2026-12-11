@@ -23,7 +23,6 @@ contextBridge.exposeInMainWorld('si', {
   skills: () => inv('skills'),
   linkSkills: tool => inv('skills:link', tool),
   toggleSkill: (name, tool, on) => inv('skills:toggle', name, tool, on),
-  hubFiles: () => inv('hub:files'),
   skillCreate: o => inv('skills:create', o),
   skillScan: src => inv('skills:scan', src),
   skillInstall: (token, rels, tools) => inv('skills:install', token, rels, tools),

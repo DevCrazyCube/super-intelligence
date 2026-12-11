@@ -371,8 +371,6 @@ p code,li code,.ma code,.mu code,.done code,.tile code,.hint code{font-size:.88e
 .diff .a{background:var(--addb)}
 .diff .d{background:var(--delb)}
 .diff .h{color:var(--ink3)}
-.fview pre{margin:0;padding:16px;font:500 13px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
-.fview textarea{display:block;width:100%;min-height:440px;border:0;outline:0;padding:16px;background:var(--surf);font:500 13px/1.7 var(--mono);resize:vertical}
 
 /* file manager */
 .fm{flex:1;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;container:fm/inline-size}
