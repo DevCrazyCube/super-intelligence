@@ -1,7 +1,7 @@
 {
   "name": "si",
   "productName": "SI",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Run AI coding agents in one place, with chat and terminal views and a file manager",
   "main": "main.js",
   "license": "MIT",
