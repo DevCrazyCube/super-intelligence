@@ -9,6 +9,7 @@ license=('MIT')
 depends=('electron42' 'python' 'git' 'tmux')
 optdepends=('claude-code: Claude Code sessions'
             'openai-codex-bin: Codex sessions'
+            'gemini-cli: Gemini CLI sessions'
             'qrencode: the code a phone scans to pair with SI'
             'tailscale: reaching SI from your phone'
             'openssh: reaching SI from your phone')

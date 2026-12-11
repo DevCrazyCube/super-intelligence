@@ -156,7 +156,7 @@ it, and a session can be started there in one click.
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.webp"><img src="docs/agents-light.webp" alt="Agents: the tools Claude Code, Codex and Gemini CLI, each with how many of your skills it can see and Link missing skills, then Connectors with none yet and Add connector, Skills with 6 skills, Memory with 2 notes about you and 2 projects, and the shared AGENTS.md" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.webp"><img src="docs/agents-light.webp" alt="Agents: the tools Claude Code, Codex and Gemini CLI, each with how many of your skills it can see and Link missing skills, then Connectors with none yet and Add connector, Skills with 6 skills, and Memory with 2 notes about you and 2 projects" width="100%"></picture></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/skills-dark.webp"><img src="docs/skills-light.webp" alt="Skills: how many tokens of skill descriptions Claude Code and Codex load into every session, a filter, and each skill with its description, its token cost and a switch for each tool" width="100%"></picture></td>
   </tr>
   <tr>
@@ -257,7 +257,7 @@ the sidebar as a drawer and a row of terminal keys. Nothing runs on the phone; i
 through Tailscale. Pair it in Settings → Phone by scanning the code SI shows; the phone's key can open SI and nothing
 else. Two options there are off until you turn them on: a ping to the phone when a session needs you (through
 ntfy.sh, saying only that something does), and keeping the computer awake while agents work and it's plugged in.
-How it works, and how to build it: [phone/README.md](phone/README.md).
+To install it, see [On your phone](#on-your-phone); how it works, and how to build it: [phone/README.md](phone/README.md).
 
 <img src="docs/edge.svg" alt="" width="100%">
 
@@ -280,8 +280,8 @@ terminal, with their normal permission prompts. An agent SI can't find is left o
 Download the package from the [latest release](https://github.com/DevCrazyCube/super-intelligence/releases/latest) and install it:
 
 ```sh
-curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.2.0/si-0.2.0-1-any.pkg.tar.zst
-sudo pacman -U si-0.2.0-1-any.pkg.tar.zst
+curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.3.0/si-0.3.0-1-any.pkg.tar.zst
+sudo pacman -U si-0.3.0-1-any.pkg.tar.zst
 ```
 
 pacman installs what SI depends on (`electron42` and `tmux` come from Arch's own repositories) and then SI itself:
@@ -291,7 +291,7 @@ To build the package yourself instead, the release has its `PKGBUILD`, which bui
 
 ```sh
 mkdir si && cd si
-curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.2.0/PKGBUILD
+curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.3.0/PKGBUILD
 makepkg -si
 ```
 
@@ -310,6 +310,15 @@ electron42 app        # or the command your Electron 42 installs as
 
 The app uses no npm packages, so nothing else needs installing. Other distributions and desktops are untested;
 everything except the glass and SI on the desktop is plain Electron and tmux.
+
+### On your phone
+
+The Android app is in the same release:
+[si-phone-0.1.2-arm64.apk](https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.3.0/si-phone-0.1.2-arm64.apk).
+Open that link on the phone, allow your browser to install apps when Android asks, and install it. It needs
+Android 7.0 or later on a 64-bit ARM phone; on the computer, SI 0.3.0 or later, an SSH server (`sudo systemctl enable --now
+sshd`) and [Tailscale](https://tailscale.com) on both. Then pair them: on the computer, Settings → Phone → Pair, and
+scan the code SI shows with the phone. A newer APK installs over the old one and keeps the pairing.
 
 ## Use
 
@@ -480,5 +489,5 @@ them are stand-ins that never call a real model, SI's answer in the SI tab is sc
 
 [MIT](LICENSE). The bundled fonts and libraries keep their own licenses, next to them in `ui/vendor/`.
 
-<sub>Pictures made 2026-12-10 from SI 0.2.0. Claude Code is a product of Anthropic, Codex of OpenAI and Gemini CLI
+<sub>Pictures made 2026-12-11 from SI 0.3.0; the phone and the two recordings 2026-12-10 from SI 0.2.0. Claude Code is a product of Anthropic, Codex of OpenAI and Gemini CLI
 of Google; SI is not made by or affiliated with any of them.</sub>
