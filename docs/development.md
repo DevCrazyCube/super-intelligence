@@ -13,6 +13,7 @@
 | `ui/auto.js`, `ui/auto.css` | Connectors, sessions on a schedule and the morning briefing in SI's chat; `app.js` calls in at a few marked places |
 | `ui/ai.js` | AIs: the AI section in Agents, Add AI, and the AI field in New session, with the providers' logos; `app.js` calls in at a few marked places |
 | `ui/setup.js` | SI's first look: its question as the first message in SI's chat, the Memory page's Look around, and what the look did |
+| `ui/web.js` | The Browser tab's bar and states, the View rows in the chat, and when a page is shown |
 | `ui/vendor/` | GSAP, three.js, xterm.js and the Figtree and JetBrains Mono fonts, each with its license |
 | `app/main.js` | The Electron main process: files, git, trash, tmux, transcripts, SI's control socket, the desktop window, Hyprland |
 | `app/preload.js` | The `window.si` bridge between the page and the main process |
@@ -27,6 +28,8 @@
 | `app/airun.py` | Starts an agent on an AI: reads the hand-over file SI wrote, deletes it, and starts the agent with what was in it (standard library only) |
 | `app/ptyhost.py` | The terminal helper (standard library only) |
 | `app/sictl.py` | The `si status`, `si send` and other commands, and `si remember`, `recall` and `forget`, which work on SI's notes without the app (standard library only); `si rpc`, `si launch` and `si ssh` for the phone |
+| `app/browser.js` | The Browser tab's pages: one view per session, placed over the tab, and what they may do (see below) |
+| `app/pages.js` | Finds the pages an agent opens in its transcript and on its screen (no Electron, so it's tested in plain Node) |
 | `app/remote.js` | The phone's way in: `si rpc` joins the app on its control socket and makes the window's calls, served by the same handlers |
 | `app/phones.js` | Pairing a phone, pings to it through ntfy.sh, and keeping the computer awake while agents work |
 | `phone/` | The Android app (Flutter): SI's own page in a WebView, reaching the computer over SSH; see `phone/README.md` |
@@ -207,3 +210,39 @@ for tools in, so it describes the made-up computer, not yours.
 In a test run (`SI_SHOT`) SI schedules only through `SI_SYSTEMCTL` into `SI_UNIT_DIR`, keeps notifications in
 `SI_NOTIFY_LOG` instead of showing them, and opens no browser; `take.sh` sets all three. `SI_RUN_SETTLE` and
 `SI_RUN_WAIT` shorten how long `si run` waits for a briefing, and `SI_NOW` sets the time it thinks it is.
+
+```sh
+node scripts/shots/pages_unit.mjs                 # pages.js, no Electron
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/browser.js
+```
+
+`pages_unit.mjs` feeds `pages.js` made-up transcript lines in Claude Code's and Codex's shapes. `browser.js` drives the
+Browser tab on the example world: the stand-in agent in *Add a dark mode to Settings* acts out a Claude Doc, an HTML
+artifact, a dev server and an HTML file when SI types `::page <step>` into it (`agent.py`), and serves the pages on
+127.0.0.1, where its transcript's results point. The pages report back what they could reach. In a test run each page
+draws offscreen in a window of its own, and `main.js` lays its frames over the window's for the pictures.
+
+## The Browser tab's security
+
+A page in the Browser tab is someone else's code, in a window that can type into every agent's terminal, so it gets
+nothing of SI's (`app/browser.js`):
+
+- Each session's page is a `WebContentsView` (not a `<webview>`, which SI refuses everywhere) in the
+  `persist:si-browser` partition: its cookies, storage and sign-ins are its own, apart from SI's page.
+- `sandbox`, `contextIsolation`, no `nodeIntegration` (in frames and workers too), no preload, no `webviewTag`, no
+  devtools, `webSecurity` on, no insecure content. `window.si` and SI's IPC don't exist in the page, and the `web:*`
+  calls answer only SI's own window (never a page or a phone).
+- It loads `http` and `https`, and `file://` only for `.html` files inside the session's folder (real paths, so a
+  symlink out doesn't count). What a local page loads is held to the same folder by a request filter. Everything else
+  (`javascript:`, `data:`, `chrome:`, other folders) is refused; `mailto:` goes to the mail app.
+- `will-navigate`, `will-redirect` and `will-frame-navigate` check every navigation; a link that opens a window opens
+  in the same view, and the page can never open a window of its own.
+- Every permission request and check is refused (camera, microphone, notifications, location, clipboard, MIDI, USB,
+  HID, serial), and so is every download.
+- The window's shortcuts don't reach SI from the page: reload and history act on the page, the devtools keys on
+  nothing. The user agent leaves out SI and Electron.
+- The page is hidden whenever something of SI's would be over it (a dialog, a menu, the drawer, a drag), so it never
+  covers SI's controls.
+
+SI's own window, in turn, only ever shows SI's page: a link to anything else opens in your browser.
+

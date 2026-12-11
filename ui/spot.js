@@ -58,6 +58,8 @@
     const k = a.dataset.a;
     if (k === 'full') B.full(); else if (k === 'all') B.act('all'); else if (k === 'mnew') B.act('mnew'); else if (k === 'steps') B.act('steps', a.dataset.v);
     else if (k === 'choose') { a.disabled = true; B.act('choose', a.dataset.v) }
+    // a page SI opened: its Browser tab, in the window
+    else if (k === 'wview') { B.act('wview', a.dataset.v); B.full() }
     else if (k === 'attrm') { const [x] = att.splice(+a.dataset.v, 1); if (x) URL.revokeObjectURL(x.u); paint(); box.focus() }
   });
 })();

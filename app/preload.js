@@ -46,6 +46,13 @@ contextBridge.exposeInMainWorld('si', {
     onState: cb => ipcRenderer.on('tmux:state', (_e, st) => cb(st)),
   },
   transcript: (agent, cwd, since, sid, have, file) => inv('transcript', agent, cwd, since, sid, have, file),
+  // the Browser tab: a page in a view of its own over the tab's area, and the pages agents open (browser.js, pages.js)
+  web: {
+    open: (id, url, root, again) => inv('web:open', id, url, root, again), nav: (id, act) => inv('web:nav', id, act), reload: (id, url) => inv('web:reload', id, url),
+    external: (id, url) => inv('web:external', id, url), close: id => inv('web:close', id), focused: () => inv('web:focused'),
+    place: list => ipcRenderer.send('web:place', list), watch: list => ipcRenderer.send('pages:watch', list),
+    onState: cb => ipcRenderer.on('web:state', (_e, id, st) => cb(id, st)), onFound: cb => ipcRenderer.on('web:found', (_e, id, p) => cb(id, p)),
+  },
   sessions: { load: () => inv('sessions:load'), save: list => inv('sessions:save', list), onChange: cb => ipcRenderer.on('sessions:changed', (_e, d) => cb(d)) },
   // SI on your phone: pairing one, pings to it, and keeping this computer awake for it
   phone: {

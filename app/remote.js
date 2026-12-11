@@ -18,16 +18,18 @@ function capture(ipcMain) {
 // folder picker, SI out on the desktop and its popup, the compositor's look, the window's control replies, pairing
 // phones and their pings, signing a connector in (its sign-in page opens in the computer's browser and answers
 // there), adding, changing or removing an AI's key, looking for model servers and opening a key page (a phone may
-// list AIs and start a session on one), and SI's first look (installing the starter pack and listing the computer).
-// Everything else the window can call, a phone can too, so new features work on it at once.
-const DESK = /^(fs:open|pickFolder|buddy|look:theme|pointer:out|ctl:res|si:info|(b|spot):.*|phone:(get|set|pair|stop|remove|test|ping)|conn:(signin|cancel|gemini|open)|ai:(add|key|remove|local|probe|open)|setup:(install|scan|record|ai))$/;
+// list AIs and start a session on one), SI's first look (installing the starter pack and listing the computer), and
+// the Browser tab's pages, which are views in the computer's window. Everything else the window can call, a phone can
+// too, so new features work on it at once.
+const DESK = /^(fs:open|pickFolder|buddy|look:theme|pointer:out|ctl:res|si:info|(b|spot):.*|phone:(get|set|pair|stop|remove|test|ping)|conn:(signin|cancel|gemini|open)|ai:(add|key|remove|local|probe|open)|setup:(install|scan|record|ai)|web:.*|pages:watch)$/;
 // the same test for calls and for one-way messages; a phone's terminals (pty:*) and watch list are its own
 const allowed = c => typeof c === 'string' && !DESK.test(c);
 // What the window is told, every phone is told too, but for what's the window's own: its control requests, the
-// compositor's look, the cursor, SI on the desktop and its popup, pairing, a connector's sign-in, and a click on one of
-// the computer's notifications. Terminal output goes only to the phone whose terminal it is (emit), and a save of the
-// sessions to the others but its saver (main.js)
-const DESK_EV = /^(ctl:req|look|cursor|buddy:back|pty:data|pty:exit|sessions:changed|phone:paired|auto:open|conn:signin|(b|spot):.*)$/;
+// compositor's look, the cursor, SI on the desktop and its popup, pairing, a connector's sign-in, a click on one of
+// the computer's notifications, and what its Browser tab's views are showing. A page an agent opened (web:found) goes
+// to phones too. Terminal output goes only to the phone whose terminal it is (emit), and a save of the sessions to the
+// others but its saver (main.js)
+const DESK_EV = /^(ctl:req|look|cursor|buddy:back|pty:data|pty:exit|sessions:changed|phone:paired|auto:open|conn:signin|web:state|(b|spot):.*)$/;
 function tap(wc) { const send = wc.send.bind(wc); wc.send = (ev, ...a) => { send(ev, ...a); if (clients.size && !DESK_EV.test(ev)) broadcast(ev, a) } }
 
 const clients = new Map();

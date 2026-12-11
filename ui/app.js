@@ -190,7 +190,7 @@ function spotPush(){if(!APP||!APP.spotThread)return;const from=spotFrom(),n=MAIN
 APP&&APP.onSpot&&APP.onSpot({ask:(q,f)=>mainAsk(q,(f||[]).map(x=>({n:'Pasted image',p:x.p,img:1}))),pull:spotPush,
   // read the conversation first, so what came before stays hidden even if this window hasn't shown it yet
   opened:async()=>{if(MAIN.real&&PREF.mainSid){MAIN.sid=MAIN.sid||PREF.mainSid;await pollTranscript(MAIN)}SPOT.u=MAIN.msgs.filter(m=>m.r==='u').length;SPOT.all=false;spotPush()},
-  act:(a,v)=>{if(a==='steps'){const k=+v;MAIN.open.has(k)?MAIN.open.delete(k):MAIN.open.add(k);paintMain()}else if(a==='mnew'){SPOT.u=0;mainNew()}else if(a==='all'){SPOT.all=true;spotPush()}else if(a==='stop')mainStop();else if(a==='choose')choose(MAIN,+v)}});
+  act:(a,v)=>{if(a==='steps'){const k=+v;MAIN.open.has(k)?MAIN.open.delete(k):MAIN.open.add(k);paintMain()}else if(a==='mnew'){SPOT.u=0;mainNew()}else if(a==='all'){SPOT.all=true;spotPush()}else if(a==='stop')mainStop();else if(a==='choose')choose(MAIN,+v);else if(a==='wview'){const m=[...MAIN.msgs].reverse().find(x=>x.r==='w'&&x.u===v);if(m)webGo(MAIN,m)}}});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function mainAsk(q,att){q=(q||'').trim();const own=!att;att=att||MAIN.att;if(!q&&!att.length)return;if(MAIN.wait){toast('SI is still answering. Stop it, or wait a moment.');return}
   const box=$('#mq');if(box&&own){box.value='';st.mq='';size(box,240);mnPaint(box)}
@@ -369,7 +369,7 @@ async function memShare(b){const on=!MEM.share;b.setAttribute('aria-pressed',on)
 const mk=o=>({tab:'chat',files:[],msgs:[],busy:false,auto:false,q:[],att:[],draft:'',fi:0,open:new Set(),since:Date.now(),...o});
 Object.assign(MAIN,mk({id:'main',t:'SI',ag:'claude',p:'home',main:true,st:'run',tmux:'si-main'}));SS.main=MAIN;
 const shd=s=>{const p=PJ[s.p],nf=s.files.length;return `<div class="tt"><b>${logo(s.ag)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(s.t)}</span>${stDot(s)}</b><small>${AG[s.ag].n}${s.aiN?` on ${esc(s.aiN)}`:''} in <a href="#project-${p.id}">${esc(s.cwd&&s.cwd!==p.path?s.cwd:p.n)}</a>${s.br?`, on <code>${esc(s.br)}</code>`:''}${s.wt?' in its own worktree':''}</small></div>
-<div class="seg" role="tablist" aria-label="View">${[['chat','Chat'],['term','Terminal'],['changes','Changes']].map(([k,l])=>s.ag==='shell'&&k==='chat'?'':`<button class="${s.tab===k?'on':''}" role="tab" aria-selected="${s.tab===k}" data-a="tab" data-v="${k}" aria-label="${l}">${k==='chat'?ic('chat'):k==='term'?ic('term'):ic('branch')}<span class="tl">${l}</span>${k==='changes'&&nf?` <span class="n">${nf}</span>`:''}</button>`).join('')}</div><button class="ib" data-a="menu" aria-label="More actions" aria-haspopup="menu">${ic('dots')}</button>${s.menu?`<div class="menu" role="menu">${s.br?`<button role="menuitem" data-a="copybr">${ic('branch')}Copy branch name</button>`:''}<button role="menuitem" data-a="go" data-v="project-${p.id}">${ic('folder')}Open in Projects</button>${s.grp?`<button role="menuitem" data-a="gout">${ic('open')}Take out of group</button>`:''}${s.st!=='done'?`<hr><button role="menuitem" class="mi" data-a="end">${ic('stop')}End session</button>`:''}</div>`:''}`};
+<div class="seg" role="tablist" aria-label="View">${[['chat','Chat'],['term','Terminal'],['web','Browser'],['changes','Changes']].map(([k,l])=>s.ag==='shell'&&k==='chat'?'':`<button class="${s.tab===k?'on':''}" role="tab" aria-selected="${s.tab===k}" data-a="tab" data-v="${k}" aria-label="${l}${k==='web'&&s.wnew?', new page':''}">${k==='chat'?ic('chat'):k==='term'?ic('term'):k==='web'?ic('globe'):ic('branch')}<span class="tl">${l}</span>${k==='changes'&&nf?` <span class="n">${nf}</span>`:''}${k==='web'&&s.wnew?'<span class="wdot" aria-hidden="true"></span>':''}</button>`).join('')}</div><button class="ib" data-a="menu" aria-label="More actions" aria-haspopup="menu">${ic('dots')}</button>${s.menu?`<div class="menu" role="menu">${s.br?`<button role="menuitem" data-a="copybr">${ic('branch')}Copy branch name</button>`:''}<button role="menuitem" data-a="go" data-v="project-${p.id}">${ic('folder')}Open in Projects</button>${s.grp?`<button role="menuitem" data-a="gout">${ic('open')}Take out of group</button>`:''}${s.st!=='done'?`<hr><button role="menuitem" class="mi" data-a="end">${ic('stop')}End session</button>`:''}</div>`:''}`};
 const DONE={allow:'Allowed',always:'Always allowed',deny:'Denied',auto:'Allowed automatically'};
 // SI's memory commands, told apart from other commands: Recalled 3 notes, Remembered a note about pixel-garden
 const memSum=g=>{const pr=[],rc=g.filter(m=>m.k==='Recalled'),cnt=rc.map(m=>parseInt(m.d)).filter(n=>!isNaN(n)),n=cnt.reduce((t,x)=>t+x,0);
@@ -378,20 +378,23 @@ const memSum=g=>{const pr=[],rc=g.filter(m=>m.k==='Recalled'),cnt=rc.map(m=>pars
     pr.push(`${v} ${ms.length>1?ms.length+' notes':'a note'}${ab.length===1?' '+ab[0]:''}`)}
   return pr};
 const MEMK=['Recalled','Remembered','Forgot'];
-const sum=g=>{const run=g.find(m=>m.run);if(run)return `Running ${run.x}, ${run.d}`;const c={};g.forEach(m=>{const k={Bash:'Ran',Grep:'Search',Glob:'Search',Write:'Create',MultiEdit:'Edit'}[m.k]||m.k;c[k]=(c[k]||0)+1});const ed=(c.Edit||0)+(c.Create||0),n=(k,w)=>`${k} ${w}${k>1?'s':''}`,pr=memSum(g);
+// the tools that make pages (the chat's View rows): said in words, not by their names
+const PGT=k=>/claude[-_]artifacts(__|\.|\/)(publish_version|publish_files|edit_version|create_from_type)$/.test(k)?'Art':/claude_ai_Claude_Docs(__|\.|\/)(batch|update|create)$/i.test(k)?'Doc':k;
+const sum=g=>{const run=g.find(m=>m.run);if(run)return `Running ${run.x}, ${run.d}`;const c={};g.forEach(m=>{const k={Bash:'Ran',Grep:'Search',Glob:'Search',Write:'Create',MultiEdit:'Edit'}[m.k]||PGT(m.k);c[k]=(c[k]||0)+1});const ed=(c.Edit||0)+(c.Create||0),n=(k,w)=>`${k} ${w}${k>1?'s':''}`,pr=memSum(g);
   if(c.Read)pr.push(`read ${n(c.Read,'file')}`);if(c.Search)pr.push(`searched ${c.Search>1?c.Search+' times':'once'}`);if(ed)pr.push(`edited ${n(ed,'file')}`);if(c.Ran)pr.push(`ran ${n(c.Ran,'command')}`);
-  const other=Object.keys(c).filter(k=>!['Read','Search','Edit','Create','Ran',...MEMK].includes(k));if(other.length)pr.push(`used ${other.join(', ')}`);const t=pr.join(', ');return t.charAt(0).toUpperCase()+t.slice(1)};
+  if(c.Art)pr.push(`published ${c.Art>1?c.Art+' artifact versions':'an artifact'}`);if(c.Doc)pr.push(`wrote in a doc${c.Doc>1?' '+c.Doc+' times':''}`);
+  const other=Object.keys(c).filter(k=>!['Read','Search','Edit','Create','Ran','Art','Doc',...MEMK].includes(k));if(other.length)pr.push(`used ${other.join(', ')}`);const t=pr.join(', ');return t.charAt(0).toUpperCase()+t.slice(1)};
 const stp=m=>`<div class="stp"><span class="v">${esc(m.k)}</span>${m.mem==='remember'||m.mem==='forget'?`<span class="nt">${esc(m.x)}</span>`:`<code>${esc(m.x)}</code>`}${m.d?`<span class="m">${esc(m.d)}</span>`:''}${m.o?`<pre>${esc(m.o)}</pre>`:''}</div>`;
 function msgH(s,m){if(m.r==='b')return briefH(m);if(m.r==='f'||flIs(m))return flH(s,m);if(m.r==='u'){const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>`<img src="${esc(u)}" alt="Image you sent" loading="lazy">`).join('')}</div>`:''}${mnShow(esc(x))}</div>`}
   if(m.r==='a')return `<div class="ma${m.live?' live':''}">${md(m.x)}${m.live?'<span class="caret"></span>':''}</div>`;
   if(m.r==='p')return m.done?`<div class="done">${ic('check')}<span>${DONE[m.done]} <code>${esc(m.x)}</code></span></div>`:`<div class="ask"><h3><span class="dot nd"></span>Allow ${AG[s.ag].n} to run this command?</h3><pre class="cmd">${esc(m.x)}</pre>${m.why?`<p>${esc(m.why)}</p>`:''}<div class="acts"><button class="btn pri" data-a="perm" data-v="allow">Allow</button><button class="btn" data-a="perm" data-v="always">Always allow in ${esc(PJ[s.p].n)}</button><button class="btn gh" data-a="perm" data-v="deny">Deny</button></div></div>`;
   if(m.r==='q')return `<div class="ma">${md(m.x)}</div>${m.done?'':`<div class="opts">${m.o.map((o,i)=>`<button class="btn" data-a="ans" data-v="${i}">${esc(o)}</button>`).join('')}</div>`}`;
-  if(m.r==='n')return `<div class="done">${esc(m.x)}</div>`;return ''}
+  if(m.r==='n')return `<div class="done">${esc(m.x)}</div>`;if(m.r==='w')return webRow(m);return ''}
 /* the chat as blocks: one message, or a run of tool steps. Each block carries a key and a signature of what it shows,
    so the painter can keep what's on screen and rebuild only blocks that are new or changed (always at the end).
    A long chat shows its last CHUNK blocks, with a button for earlier ones. */
 const CHUNK=150;
-const msig=m=>m?`${m.r}${m.x?m.x.length:0}${m.live?'L':''}${m.done||''}${m.run?'R':''}${m.d||''}${m.img?m.img.length:''}`:'';
+const msig=m=>m?`${m.r}${m.x?m.x.length:0}${m.live?'L':''}${m.done||''}${m.run?'R':''}${m.d||''}${m.img?m.img.length:''}${m.r==='w'?m.u+m.t:''}`:'';
 const blkH=b=>`<div class="blk" data-k="${b.k}" data-s="${esc(b.sig)}">${b.html()}</div>`;
 // the terminal's key hints mean nothing on a button
 const optLabel=l=>l.replace(/\s*\((esc|y|a|n|p|tab|enter|shift\+tab|ctrl\+[a-z])\)\s*$/i,'');
@@ -402,7 +405,10 @@ async function choose(s,i){const a=s&&s.ask,o=a&&a.opts[i];if(!o||s.choosing!=nu
     if(/tell .* differently|suggest changes|type something|something else/i.test(o.label))setTimeout(()=>(s.main?$('#mq'):pq(s,'.ci'))?.focus(),60)}
   paint();if(s===MAIN){paintMain();spotPush()}}
 function chatBlocks(s,from=0){const B=[];let g=null;
+  // a page shows once, at the last place the agent touched it (pages.js)
+  const lastW=new Map();for(let i=from;i<s.msgs.length;i++)if(s.msgs[i].r==='w')lastW.set(s.msgs[i].u,i);
   for(let i=from;i<s.msgs.length;i++){const m=s.msgs[i];
+    if(m.r==='w'&&lastW.get(m.u)!==i)continue;
     if(m.r==='t'){if(!g){g={k:'g'+i,i,ms:[]};B.push(g)}g.ms.push(m);continue}
     g=null;B.push({k:'m'+i,i,sig:msig(m),html:()=>msgH(s,m)})}
   for(const b of B)if(b.ms){const ms=b.ms,o=s.open.has(b.i)||ms.some(m=>m.run);
@@ -456,8 +462,8 @@ function chgHTML(s){const f=s.files;if(s.real&&s.diffing)return '<div class="emp
   return `<div class="chh"><div><h2>${f.length} file${f.length>1?'s':''} changed <span class="pl num">+${a}</span> <span class="mi num">−${d}</span></h2><p class="sub">${s.real?`Uncommitted changes in ${esc(s.cwd||PJ[s.p].path)}. Commit from the terminal.`:s.merged?esc(s.merged):s.wt?`On <code>${esc(s.br)}</code> in its own worktree. Main is untouched until you merge.`:`Edited in ${esc(PJ[s.p].path)} on <code>${esc(s.br)}</code>, not committed yet.`}</p></div>${acts}</div>
 <div class="cgrid"><div class="fl">${f.map((x,i)=>`<button class="fb${x===sel?' on':''}" data-a="file" data-v="${i}"><span>${esc(x.n)}</span><span class="num"><span class="pl">+${x.a}</span> <span class="mi">−${x.d}</span></span></button>`).join('')}</div>
 <div class="diff"><div class="dh"><span class="mono">${esc(sel.n)}</span><span>${sel.isNew?'New file':''}</span></div>${(sel.diff||['@@ Too large to preview here @@']).map(l=>`<div class="ln ${{'+':'a','-':'d','@':'h'}[l[0]]||''}">${esc(l)}</div>`).join('')}</div></div>`}
-function setTab(s,still){if(s.ag==='shell'&&s.tab==='chat')s.tab='term';s._nc=0;termLeft();const sb=pq(s,'.sbody');if(!sb)return;sb.innerHTML=s.tab==='chat'?`<div class="log"><div class="col"></div></div>${comp(s)}`:s.tab==='term'?termHTML(s):'<div class="chg"></div>';
-  if(s.real&&s.tab==='term')attachTerm(s);if(s.real&&s.tab==='changes')loadDiff(s);if(s.real&&s.tab==='chat')pollTranscript(s);
+function setTab(s,still){if(s.ag==='shell'&&s.tab==='chat')s.tab='term';s._nc=0;termLeft();const sb=pq(s,'.sbody');if(!sb)return;delete sb.dataset.w;sb.innerHTML=s.tab==='chat'?`<div class="log"><div class="col"></div></div>${comp(s)}`:s.tab==='term'?termHTML(s):s.tab==='web'?webHTML(s):'<div class="chg"></div>';
+  if(s.real&&s.tab==='term')attachTerm(s);if(s.real&&s.tab==='changes')loadDiff(s);if(s.real&&s.tab==='chat')pollTranscript(s);if(s.tab==='web')webShow(s);else webSync();
   paintSession(s);if(!still)M.fade(sb,.3);if(s.tab==='chat'){const l=sb.querySelector('.log');l.scrollTop=l.scrollHeight;size(sb.querySelector('.ci'))}else if(s.tab==='term'&&!s.real){const o=sb.querySelector('.tout');o.scrollTop=o.scrollHeight}}
 function paintSession(s){const pn=paneOf(s);if(!pn)return;const h=pn.querySelector('.shd');h.innerHTML=shd(s);M.segs(h);if(PHONE&&R().s===s)topPaint();const q=c=>pn.querySelector(c);
   if(s.tab==='chat'){const log=q('.log');if(!log)return;const nb=log.scrollHeight-log.scrollTop-log.clientHeight<90;const add=paintChat(q('.col'),s);if(add&&add.length&&s._nc)M.items(add.flatMap(e=>[...e.children]),{y:12,stagger:.07,max:6,d:.6});s._nc=1;if(nb)log.scrollTop=log.scrollHeight;
@@ -465,7 +471,8 @@ function paintSession(s){const pn=paneOf(s);if(!pn)return;const h=pn.querySelect
     const ab=q('.comp [data-a=auto]');if(ab)ab.textContent=s.auto?'Runs commands without asking':'Asks before running commands';
     const ci=q('.ci');if(ci&&ci.placeholder!==replyTo(s)){ci.placeholder=replyTo(s);ci.setAttribute('aria-label',replyTo(s));const md=ci.closest('.cbox').querySelector('span.mode');if(md)md.textContent=ended(s)?(canResume(s)?'Resumes the session':'Starts it again'):'Sends to the terminal'}q('.comp .att').innerHTML=attH(s)}
   else if(s.tab==='term'&&!s.real){const o=q('.tout');if(!o)return;const nb=o.scrollHeight-o.scrollTop-o.clientHeight<90;o.innerHTML=termOf(s).map(([c,t])=>`<div class="${c}">${esc(t)}</div>`).join('');if(nb)o.scrollTop=o.scrollHeight}
-  else if(s.tab==='changes'){const c=q('.chg');if(c)c.innerHTML=chgHTML(s)}}
+  else if(s.tab==='changes'){const c=q('.chg');if(c)c.innerHTML=chgHTML(s)}
+  else if(s.tab==='web')webPaint(s)}
 function liveUpd(s,m){const pn=paneOf(s);if(pn){if(s.tab==='chat'){const e=pn.querySelector('.live'),log=pn.querySelector('.log');if(e){const nb=log.scrollHeight-log.scrollTop-log.clientHeight<90;e.innerHTML=md(m.x)+'<span class="caret"></span>';if(nb)log.scrollTop=log.scrollHeight}}else if(s.tab==='term')paintSession(s)}}
 function paint(){side();const r=R();if(r.v==='s')shown().forEach(paintSession);else if((r.v==='files'||r.v==='project')&&$('#fmi'))$('#fmi').innerHTML=infoH()}
 const paneH=(s,on,g)=>`<div class="sv pane${on?' on':''}" data-sid="${s.id}"><div class="shd"></div><div class="sbody"></div>${g?'<i class="edge glow" aria-hidden="true"></i>':''}</div>`;
@@ -478,7 +485,7 @@ function view(){const r=R();closePicker();sgClose();termLeft();if(r.v!=='home')M
   else if(r.v==='project'){const p=r.p;main.innerHTML='';(async()=>{const n=p.node||await resolvePath(p.path);if(n){p.node=n;if(fm.cur!==n){fm.back.push(fm.cur);fm.fwd=[]}fm.cur=n;fm.sel.clear();if(APP)await ensure(n,true)}main.innerHTML=fmH();M.fade(main.firstElementChild,.3);M.segs(main);M.items($('#fmv').querySelectorAll('.it,.dr'));side()})();return}
   else{main.innerHTML=V[r.v](r);main.scrollTop=0;if(r.v==='files'&&APP&&fm.cur.c===undefined)fmGo(fm.cur,'keep');if(r.v==='home')size($('#mq'),240)}
   const f=main.firstElementChild,ps=r.v==='s'?[...main.querySelectorAll('.pane[data-sid]')]:[];
-  if(ps.some(p=>was.has(p.dataset.sid)))ps.forEach(p=>{if(!was.has(p.dataset.sid))M.fade(p,.3)});else if(r.v==='s'||r.v==='files')M.fade(f,.3);else M.page(f);if(r.v==='files')M.items($('#fmv')?.querySelectorAll('.it,.dr')||[]);side();requestAnimationFrame(()=>{M.segs(main);dispatchEvent(new Event('buddy:layout'))})}
+  if(ps.some(p=>was.has(p.dataset.sid)))ps.forEach(p=>{if(!was.has(p.dataset.sid))M.fade(p,.3)});else if(r.v==='s'||r.v==='files')M.fade(f,.3);else M.page(f);if(r.v==='files')M.items($('#fmv')?.querySelectorAll('.it,.dr')||[]);side();webSync();requestAnimationFrame(()=>{M.segs(main);dispatchEvent(new Event('buddy:layout'))})}
 
 /* scripted engine for the preview */
 const later=(s,fn,ms)=>{s.tm=setTimeout(fn,ms)};
@@ -583,7 +590,7 @@ function settlePend(s){const seen={};s.pend=s.pend.filter(p=>{const k=qnorm(p.x)
 // SI's own notes in a session's chat (its AI was removed, say), each after the transcript message it came after
 const withNotes=(tx,N)=>{if(!N||!N.length)return tx;const o=[],ns=[...N].sort((a,b)=>a.at-b.at);let j=0;for(let i=0;i<=tx.length;i++){while(j<ns.length&&ns[j].at<=i)o.push({r:'n',x:ns[j++].x});if(i<tx.length)o.push(tx[i])}return o};
 const lostPend=(s,why='The session stopped before it got this.')=>(s.pend||[]).forEach(p=>{if(!p.err)p.err=why});
-function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,named:s.named||0,grp:GR[s.grp]?s.grp:null,gi:GR[s.grp]?GR[s.grp].ids.indexOf(s.id):0,created:s.created,ai:s.ai||null,aiN:s.aiN||null,notes:s.notes?.length?s.notes.slice(-20):undefined,st:s.st==='done'?'done':'run'})))}
+function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,named:s.named||0,grp:GR[s.grp]?s.grp:null,gi:GR[s.grp]?GR[s.grp].ids.indexOf(s.id):0,created:s.created,ai:s.ai||null,aiN:s.aiN||null,notes:s.notes?.length?s.notes.slice(-20):undefined,st:s.st==='done'?'done':'run',web:s.web?{u:s.web.u,t:s.web.t,k:s.web.k}:null})))}
 // a phone looking in (or the computer, seen from the phone) saved its sessions: take in the ones it started, the names it
 // gave, and drop the ones it deleted. Nothing is killed here: the side that deleted a session ended it
 async function sessionsIn(d){const saved=(await APP.sessions.load()).sessions||[],home=ensureProject(ROOT);let n=0,gone=null;
@@ -612,11 +619,11 @@ async function revive(s,text=''){if(!APP||!ended(s)||s.reviving)return;
   if(text&&!(s.ag==='claude'&&res))setTimeout(()=>APP.tmux.send(s.tmux,text),s.ag==='shell'?400:3000);
   saveSessions();tmWatch();if(paneOf(s))setTab(s);toast(res?'Resumed':'Started again');if(s.ag!=='shell')setTimeout(()=>pollTranscript(s),1500)}
 // what SI keeps an eye on: every running tmux session, SI's own included
-const tmWatch=()=>APP&&st.tools.tmux&&APP.tmux.watch([...S,MAIN].filter(s=>s.real&&s.tmux&&(s.main||s.st!=='done')).map(s=>({id:s.id,name:s.tmux})));
+const tmWatch=()=>{pgWatch();return APP&&st.tools.tmux&&APP.tmux.watch([...S,MAIN].filter(s=>s.real&&s.tmux&&(s.main||s.st!=='done')).map(s=>({id:s.id,name:s.tmux})))};
 APP&&APP.tmux.onState(L=>{for(const id in L){const s=SS[id],x=L[id];if(!s)continue;
   if(!x.alive){if(s.main){if(s.on){s.on=false;if(s.wait){s.wait=false;s.msgs=[...s.msgs,{r:'n',x:"SI's Claude Code session ended. Ask again to start it."}]}paintMain()}}
     else if(s.st!=='done'){s.st='done';s.ended=Date.now();lostPend(s);saveSessions();paint()}tmWatch();continue}
-  s.lines=x.lines;if(x.act)s.lastData=Math.max(s.lastData||0,x.act);const had=JSON.stringify(s.ask||0);s.ask=x.ask||null;
+  s.lines=x.lines;if(x.act)s.lastData=Math.max(s.lastData||0,x.act);webScreen(s,x.urls);const had=JSON.stringify(s.ask||0);s.ask=x.ask||null;
   if(x.asking&&s.st==='run'){s.st='approve';s.since=Date.now();paint();alertNeed(s)}else if(!x.asking&&s.st==='approve'){s.st='run';paint()}
   else if(had!==JSON.stringify(s.ask||0)){if(s.main){paintMain();spotPush()}else paintSession(s)}}});
 APP&&APP.pty.onData((id,d)=>{const s=SS[id];if(!s)return;if(s.xt)s.xt.write(d);if(inTmux(s))return;s.lastData=Date.now();if(!s.xt)s.buf=((s.buf||'')+d).slice(-200000);feed(s,d)});
@@ -652,7 +659,7 @@ async function delSess(s){if(!s||s.main||s.tmux==='si-main'||!SS[s.id])return;co
       // only this session's own tmux session, and only while no other row in the list is showing it
       if(!s.foreign&&s.st!=='done'&&/^si-/.test(s.tmux)&&!S.some(x=>x!==s&&x.tmux===s.tmux&&x.st!=='done'))await APP.tmux.kill(s.tmux)}
     else if(s.st!=='done')APP.pty.kill(s.id,!s.foreign)}
-  clearTimeout(s.tm);clearInterval(s.iv);clearTimeout(s.dtm);s.busy=false;if(s.xt){try{s.xt.dispose()}catch{}s.xt=null;s.xel=null;s.fit=null}TERMS.delete(s);
+  clearTimeout(s.tm);clearInterval(s.iv);clearTimeout(s.dtm);s.busy=false;if(s.xt){try{s.xt.dispose()}catch{}s.xt=null;s.xel=null;s.fit=null}TERMS.delete(s);webW()?.close(s.id);
   S.splice(S.indexOf(s),1);delete SS[s.id];const rest=g?gDrop(g,s):null;saveSessions();tmWatch();
   if(open){if(g&&GR[g.id])view();else go(rest?'session-'+rest:'home')}else paint();toast(`Deleted ${s.t}`)}
 
@@ -828,7 +835,7 @@ ${PHONE?'':APP?`<div class="set"><div><b>Window</b><small id="lookn">${lookNote(
 <div class="set" id="gaset"${g==='solid'?' hidden':''}><div><b>Glass opacity</b><small>Lower lets more of the desktop through.</small></div><div class="rng"><input type="range" id="gas" min=".35" max=".95" step=".01" value="${ga}" style="--p:${gaP(ga)}" aria-label="Glass opacity"><span class="num" id="gav">${Math.round(ga*100)}%</span></div></div>`:`<div class="set"><div><b>Window</b><small>In the SI app the window turns to glass when your compositor blurs windows, and follows that setting live.</small></div></div>`}
 </div><h3 class="sg">SI</h3><div class="sets">
 <div class="set"><div><b>Where SI lives</b>${PHONE?'':`<small>${APP&&APP.buddy?'On the desktop SI stays where you put it. Drag it to move it, click it to talk.':'In the app, SI can also live on your desktop, outside the window.'}</small>`}</div><div class="seg" data-k="buddy" role="radiogroup" aria-label="Where SI lives">${[['app','In the app'],...(APP&&APP.buddy?[['desk','Desktop']]:[]),['off','Hidden']].map(([k,l])=>`<label><input type="radio" name="buddy" value="${k}"${(PREF.buddy||'app')===k?' checked':''}><span>${l}</span></label>`).join('')}</div></div>
-</div>${phoneSets()}<div class="dact"><button type="button" class="btn pri" data-a="close">Done</button></div></form>`);const ph=APP&&APP.phone;if(ph)(ph.get||ph.topic)().then(o=>{if(o&&!o.error){PH=o;phonePaint()}})}
+</div>${webSets()}${phoneSets()}<div class="dact"><button type="button" class="btn pri" data-a="close">Done</button></div></form>`);const ph=APP&&APP.phone;if(ph)(ph.get||ph.topic)().then(o=>{if(o&&!o.error){PH=o;phonePaint()}})}
 const gaP=v=>((v-.35)/.6).toFixed(3);
 
 /* SI on your phone. On the computer: pair a phone by showing it a code, ping it when something needs you, and keep the
@@ -907,7 +914,8 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'gsplit':gSplit(GR[b.dataset.g]);break;
   case 'gout':s.menu=false;gOut(s);break;
   case 'sdel':delAsk(s);break;
-  case 'tab':s.tab=v;setTab(s);break;
+  case 'tab':s.tab=v;if(v==='web')webPick(s);setTab(s);break;
+  case 'wview':case 'wnav':case 'wext':case 'wopen':webAct(a,b,s);break;
   case 'choose':choose(b.closest('#mth,#mcol')||R().v==='home'?MAIN:paneS(b)||R().s,+v);break;
   case 'steps':{const k=+v;s.open.has(k)?s.open.delete(k):s.open.add(k);s===MAIN?paintMain():paintSession(s)}break;
   case 'mchip':mainAsk(v);break;
@@ -1036,6 +1044,7 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.id==='lwt')st.lwt=t.checked;
   else if(t.name==='buddy'){M.seg(t.closest('.seg'));setBuddy(t.value)}
   else if(t.name==='theme'){M.seg(t.closest('.seg'));PREF.theme=t.value;savePrefs();applyLook()}
+  else if(t.name==='webswitch'){M.seg(t.closest('.seg'));PREF.webSwitch=t.value;savePrefs()}
   else if(t.name==='glass'){M.seg(t.closest('.seg'));PREF.glass=t.value;savePrefs();applyLook();const g=$('#gaset');if(g)g.hidden=t.value==='solid'}
   else if(t.id==='nsp'){$('#nsw').innerHTML=wsOpts(t.value);const q=$('#nsq').value;if(q&&$('#nsb'))$('#nsb').value='agent/'+slug(q)}
   else if(t.id==='nswt'){$('#nsb').hidden=!t.checked;$('#nsw .hint').hidden=!t.checked}
@@ -1088,4 +1097,4 @@ document.addEventListener('pointerdown',e=>{if(e.target.closest('.keys button'))
     for(const o of DEMO_SESSIONS(T0)){const s=mk(o);if(o.tab)s.tab=o.tab;S.push(s);SS[s.id]=s}
     const s2=SS.s2;s2.iv=setInterval(()=>{const m=s2.msgs.find(x=>x.run);if(!m){clearInterval(s2.iv);return}s2.prog=Math.min(58,s2.prog+3);m.d=`${s2.prog} of 58 tests`;
       if(s2.prog>=58){m.run=false;m.d='58 passed';clearInterval(s2.iv);run(s2,[A('All 58 tests pass. Before I call it done I want to time a dry run against the database, which needs network access.'),PERM2],'review')}else{if(R().s===s2)paintSession(s2)}},1800)}
-  aiBoot();autoBoot();flBoot();MAIN.p=ensureProject(ROOT).id;st.lp=P[0]?.id||'';view()})();
+  aiBoot();autoBoot();flBoot();webBoot();MAIN.p=ensureProject(ROOT).id;st.lp=P[0]?.id||'';view()})();

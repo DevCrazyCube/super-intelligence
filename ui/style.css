@@ -360,6 +360,29 @@ p code,li code,.ma code,.mu code,.done code,.tile code,.hint code{font-size:.88e
 /* a session whose terminal is gone */
 .tend{flex:1;min-height:0;display:grid;place-items:center}
 .tend .btn{margin-top:4px}
+/* the Browser tab: its bar, and the box the page's own view is placed over (ui/web.js, app/browser.js) */
+.web{flex:1;min-height:0;display:flex;flex-direction:column}
+.wbar{display:flex;align-items:center;gap:2px;padding:12px 16px 0}
+.wurl{flex:1;min-width:0;display:flex;align-items:center;height:34px;margin:0 6px;padding:0 4px;border:1px solid var(--line);border-radius:var(--r);background:var(--surf);cursor:text}
+.wurl:focus-within{border-color:var(--line2)}
+.wu{flex:1;min-width:0;height:30px;border:0;outline:0;background:transparent;color:var(--ink);font:500 13.5px var(--mono);padding:0 6px;text-overflow:ellipsis}
+.wu::placeholder{color:var(--ink3);font-family:var(--sans);font-size:14px}
+.wbar>.wurl:first-child{margin-left:0}.wbar>.wurl:last-child{margin-right:0}
+.wv{flex:1;min-height:0;margin:8px 16px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surf)}
+.wempty{flex:1;display:grid;place-items:center;padding:24px;color:var(--ink3);text-align:center}
+.wempty p{margin:0}
+.web .tend .empty p{overflow-wrap:anywhere}
+.seg .wdot{width:6px;height:6px;margin-left:-1px;border-radius:50%;background:var(--acc);flex:none}
+/* a page an agent opened, in its chat: like the briefing's rows */
+.wrow{display:flex;align-items:center;gap:10px;padding:3px 0}
+.wrow>.ic{width:16px;height:16px;color:var(--ink3)}
+.wrow p{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;margin:0}
+.wrow b{min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wrow .wk{flex:none;color:var(--ink3);font-size:13px}
+.wrow .btn{flex:none}
+/* the phone has no view: what the page is, and Open */
+.wph{flex:1;display:grid;place-items:center}
+.wph .wpu{margin:0 auto 16px;font-size:12.5px;overflow-wrap:anywhere}
 .chh{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:16px}
 .chh>div{flex:1 1 300px}
 .chh h2{font-size:14px;font-weight:700;margin:0}
@@ -782,6 +805,9 @@ html.phone .shd{min-height:0;padding:8px 12px;gap:0}
 html.phone .shd .seg{order:0;width:100%}
 html.phone .shd .seg button{flex:1;min-width:0;height:32px;gap:6px;font-size:13px}
 html.phone .shd .seg .tl{display:inline}
+/* four tabs (an agent's session) fit a small phone as words */
+html.phone .shd .seg:has(>button:nth-of-type(4)) button{padding:0 4px}
+html.phone .shd .seg:has(>button:nth-of-type(4)) button>.ic{display:none}
 html.phone .shd .menu{top:4px;right:60px}
 /* Files on the phone: the path has the room Up took; its parents are in the path */
 html.phone .fmbar [data-a=fup]{display:none}

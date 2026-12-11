@@ -20,6 +20,9 @@ process.env.PATH = [...new Set([...(process.env.PATH || '').split(':').filter(Bo
 app.setName('SI');
 
 const err = e => ({ error: (e && (e.message || String(e))).replace(HOME, '~') });
+// what agents open, for each session's Browser tab, and the views that show it (pages.js, browser.js)
+const pages = require('./pages');
+const web = require('./browser')({ win: () => win, test: !!process.env.SI_SHOT, zoom: () => shotZoom(), log: (...a) => console.log('console> web', ...a) });
 const absOk = p => typeof p === 'string' && path.isAbsolute(p);
 const run = (cmd, args, opts = {}) => new Promise(res => execFile(cmd, args, { timeout: 15000, maxBuffer: 32 << 20, ...opts }, (e, out, errOut) => res({ code: e ? (e.code ?? 1) : 0, out: String(out || ''), err: String(errOut || '') })));
 const git = (cwd, ...a) => run('git', ['-C', cwd, ...a]);
@@ -58,7 +61,10 @@ function createWindow() {
   win.on('close', e => { if (buddy && !quitting) { e.preventDefault(); win.hide() } });
   win.on('closed', () => { win = null });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' } });
-  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url) } });
+  // the window only ever shows SI's own page: a link to anything else, a local file included, doesn't open in it
+  // (the page has window.si); a web address opens in your browser
+  const own = path.join(__dirname, 'ui') + path.sep;
+  win.webContents.on('will-navigate', (e, url) => { let f = ''; try { f = url.startsWith('file://') ? require('url').fileURLToPath(url) : '' } catch { } if (!f || !path.normalize(f).startsWith(own)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url) } });
   if (process.env.SI_SHOT) {
     // test hook: SI_SHOT=out.png [SI_TEST=script.js] electron . -> renders offscreen, runs the script, saves the last frame, quits
     // with SI_SHOT_DIR the script can also log "si:shot <name>" to save what's on screen, and "si:rec <name> [x y w h]" …
@@ -79,8 +85,9 @@ function createWindow() {
     { const [w, h] = (process.env.SI_SIZE || '1440x920').split('x').map(Number); win.setContentSize(w * shotZoom(), h * shotZoom()) }
     win.webContents.on('paint', (_e, _d, img) => {
       frame = img; paints++; if (!rec) return;
-      // raw pixels: encoding a PNG here would hold up the page and drop frames; finish.py encodes them afterwards
-      const im = recBox ? img.crop(recBox) : img, sz = im.getSize();
+      // raw pixels: encoding a PNG here would hold up the page and drop frames; finish.py encodes them afterwards.
+      // A Browser tab's page is drawn by a view of its own, laid over the window's frame here
+      const im0 = web.shown() ? web.over(img) : img, im = recBox ? im0.crop(recBox) : im0, sz = im.getSize();
       if (!recN) fs.writeFileSync(path.join(SD, rec, 'size.txt'), `${sz.width} ${sz.height}`);
       fs.writeFileSync(path.join(SD, rec, String(++recN).padStart(4, '0') + '.bgra'), im.toBitmap()); recT.push(Date.now());
     });
@@ -100,7 +107,7 @@ function createWindow() {
         }).catch(e => console.log('console> prof failed', e.message));
         return;
       }
-      if (SD && m.startsWith('si:shot ')) { if (frame) fs.writeFileSync(path.join(SD, m.slice(8).trim() + '.png'), frame.toPNG()); return }
+      if (SD && m.startsWith('si:shot ')) { if (frame) fs.writeFileSync(path.join(SD, m.slice(8).trim() + '.png'), web.over(frame).toPNG()); return }
       if (SD && m.startsWith('si:rec')) {
         if (rec) fs.writeFileSync(path.join(SD, rec, 'times.txt'), recT.join('\n'));
         const [n, ...b] = m.slice(6).trim().split(/\s+/).filter(Boolean), k = shotZoom();
@@ -118,7 +125,7 @@ function createWindow() {
         console.log('SI_TEST>', typeof out === 'string' ? out : JSON.stringify(out));
       }
       await new Promise(r => setTimeout(r, 600));
-      if (frame) fs.writeFileSync(process.env.SI_SHOT, frame.toPNG());
+      if (frame) fs.writeFileSync(process.env.SI_SHOT, web.over(frame).toPNG());
       for (const p of ptys.values()) p.child.kill();
       app.exit(0);
     });
@@ -128,6 +135,8 @@ function createWindow() {
 if (!process.env.SI_SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus() } });
 app.whenReady().then(createWindow);
+// no window or page of SI's may embed a <webview>
+app.on('web-contents-created', (_e, wc) => wc.on('will-attach-webview', e => e.preventDefault()));
 let quitting = false;
 app.on('before-quit', () => { quitting = true });
 app.on('window-all-closed', () => app.quit());
@@ -558,7 +567,9 @@ async function newest(dir, since, filter) {
 /* transcripts, read incrementally: each file's parsed messages are kept with the byte offset read so far, so a poll
    only reads what was appended. A long Claude transcript is hundreds of MB, mostly images SI never shows. */
 const TX = new Map(), RES = new Map();
-function txParse(agent, o, msgs, c = {}) {
+// each line also tells pages.js what the agent opened: a page shows in the chat as a row with View
+function txParse(agent, o, msgs, c = {}) { txLine(agent, o, msgs, c); pages.see(agent, o, c.web || (c.web = pages.ctx()), m => msgs.push(m)) }
+function txLine(agent, o, msgs, c) {
   // a memory command's line waits for what it printed (a few ms later), so it can say how many notes came back
   const pend = c.pend || (c.pend = new Map());
   const flush = () => { for (const l of pend.values()) msgs.push(l); pend.clear() };
@@ -680,6 +691,29 @@ ipcMain.handle('transcript', async (_e, agent, cwd, since, sid, have, hfile) => 
   const from = Math.max(0, n - 3000), first = r.msgs.find(m => m.r === 'u');
   return { file: r.file, total: n, reset: true, base: from, msgs: r.msgs.slice(from), first: first ? first.x.slice(0, 200) : '' };
 });
+
+/* the Browser tab (browser.js). Only the window places, loads and opens its views: a phone can't (remote.js), and the
+   pages themselves have no way to send anything */
+const fromWin = e => !!(win && !win.isDestroyed() && e && e.sender === win.webContents);
+const notHere = { error: 'Only the window on this computer can do that.' };
+ipcMain.handle('web:open', (e, id, url, root, again) => fromWin(e) ? web.open(id, url, root, again) : notHere);
+ipcMain.handle('web:nav', (e, id, act) => fromWin(e) ? web.nav(id, act) : notHere);
+ipcMain.handle('web:reload', (e, id, url) => fromWin(e) ? web.reload(id, url) : notHere);
+ipcMain.handle('web:external', (e, id, url) => fromWin(e) ? web.external(id, url) : notHere);
+ipcMain.handle('web:close', (e, id) => fromWin(e) ? web.close(id) : notHere);
+// switching to a new page waits for you to be looking: offscreen test runs count as looking
+ipcMain.handle('web:focused', () => !!process.env.SI_SHOT || !!(win && !win.isDestroyed() && win.isFocused()));
+ipcMain.on('web:place', (e, list) => { if (fromWin(e)) web.place(list) });
+// every session's transcript, followed for the pages it opens; each goes to the window and to any phone looking in
+const pageWatch = pages.watcher({
+  resolve: async (agent, cwd, since, sid) => {
+    if (agent !== 'claude' || !sid) return txFile(agent, cwd, since, sid);
+    const f = path.join(HOME, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), sid + '.jsonl');
+    return (await exists(f)) ? f : null;
+  },
+  send: (id, p) => { if (win && !win.isDestroyed()) win.webContents.send('web:found', id, p) },
+});
+ipcMain.on('pages:watch', (e, list) => { if (fromWin(e)) pageWatch.set(list) });
 
 /* sessions live in tmux, detached. SI attaches a terminal (the pty helper running `tmux attach`) only while you look at
    one; otherwise it watches them all with one batched capture every couple of seconds, so a session you aren't looking
@@ -844,8 +878,10 @@ async function tmPoll() {
     for (const x of tmWatch) {
       const alive = act.has(x.name), txt = cap[x.name] || '', ask = alive ? askOf(txt) : null, asking = !!ask;
       const lines = txt.split('\n').map(l => l.trimEnd()).filter(l => l.trim()).slice(-12), at = act.get(x.name) || 0;
-      const sig = `${alive}|${asking}|${at}|${lines.join('\n')}`;
-      if (tmSeen.get(x.id) !== sig) { tmSeen.set(x.id, sig); out[x.id] = { alive, asking, ask, lines, act: at } }
+      // local addresses on its screen (a dev server's), for the Browser tab: any agent, Gemini and shells included
+      const urls = pages.screenUrls(txt);
+      const sig = `${alive}|${asking}|${at}|${lines.join('\n')}|${urls.join(' ')}`;
+      if (tmSeen.get(x.id) !== sig) { tmSeen.set(x.id, sig); out[x.id] = { alive, asking, ask, lines, act: at, urls } }
     }
     if (Object.keys(out).length) win.webContents.send('tmux:state', out);
     // an agent at work: its tmux session took output in the last minute and a half
@@ -1187,7 +1223,7 @@ async function ctl(req) {
     if (i.ag !== 'claude' && i.ag !== 'codex') return { error: `${i.title} is a shell; use peek.` };
     const r = await transcriptOf(i.ag, i.cwd, (i.created || 0) - 5000, i.sid); if (r.error) return r;
     // every message has its place in the conversation (n, from 1), so a caller can ask for what came after the last it saw
-    const all = (r.msgs || []).map((m, k) => m.r === 'u' ? { n: k + 1, who: 'user', text: m.x } : m.r === 'a' ? { n: k + 1, who: 'agent', text: m.x } : { n: k + 1, who: 'tool', kind: m.k, text: `${m.k} ${m.x}` });
+    const all = (r.msgs || []).map((m, k) => m.r === 'u' ? { n: k + 1, who: 'user', text: m.x } : m.r === 'a' ? { n: k + 1, who: 'agent', text: m.x } : m.r === 'w' ? { n: k + 1, who: 'page', kind: m.k, text: `${m.t} ${m.u}` } : { n: k + 1, who: 'tool', kind: m.k, text: `${m.k} ${m.x}` });
     if (req.after != null && Number.isFinite(+req.after)) return { title: i.title, messages: all.filter(m => m.n > +req.after).slice(0, 200), total: all.length };
     const n = Math.min(100, Math.max(1, +req.count || 10));
     return { title: i.title, messages: all.slice(-n), total: all.length };

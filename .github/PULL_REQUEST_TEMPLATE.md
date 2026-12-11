@@ -15,5 +15,5 @@
 <!-- Which you ran, and what they said. See docs/development.md#checks. -->
 
 - [ ] `sh scripts/shots/take.sh` for the pictures, if the interface changed
-- [ ] the checks for what this touches (`mention.js`, `auto.js`, `auto_unit.mjs`, `auto_check.py`, the phone's tests)
+- [ ] the checks for what this touches (`mention.js`, `auto.js`, `auto_unit.mjs`, `auto_check.py`, `browser.js`, `pages_unit.mjs`, the phone's tests)
 - [ ] no real names, paths or conversations in code, tests or pictures

@@ -128,13 +128,26 @@ async function cdp(url) {
     const tab = async (t, k) => { await ev(`(()=>{const s=S.find(x=>x.t===${JSON.stringify(t)});location.hash='session-'+s.id;view();s.tab='${k}';setTab(s)})()`); await w(1200) };
     await tab('Fix the collision bug', 'chat');
     const hd = await ev(`(()=>{const p=document.querySelector('.pane.on .shd'),seg=p.querySelector('.seg');return {title:document.querySelector('#ttl').textContent,own:getComputedStyle(p.querySelector('.tt')).display,labels:[...seg.querySelectorAll('.tl')].map(x=>x.offsetWidth>0?x.textContent:''),fits:seg.scrollWidth<=seg.clientWidth+1,menu:!document.querySelector('#tmenu').hidden,sub:document.querySelector('#tsub').hidden?null:document.querySelector('#tsub').textContent}})()`);
-    check(`${wd} px: a session has one header, its tabs named`, hd.title === 'Fix the collision bug' && hd.own === 'none' && hd.labels.join() === 'Chat,Terminal,Changes' && hd.fits && hd.menu, hd);
+    check(`${wd} px: a session has one header, its tabs named`, hd.title === 'Fix the collision bug' && hd.own === 'none' && hd.labels.join() === 'Chat,Terminal,Browser,Changes' && hd.fits && hd.menu, hd);
     await shot(`w${wd}-chat`);
     await ev(`document.querySelector('#tmenu').click()`); await w(400);
     check(`${wd} px: its menu opens from the top bar`, await ev(`!!document.querySelector('.pane.on .shd .menu [data-a=end]')`)); await shot(`w${wd}-menu`);
     await ev(`document.body.click()`); await w(300);
     await tab('Shell in dotfiles', 'term'); await shot(`w${wd}-terminal`);
     await tab('Add a dark mode to Settings', 'changes'); await shot(`w${wd}-changes`);
+    // a page an agent opened: a View row in its chat, which opens it in the phone's browser, and the Browser tab says
+    // what it is (the phone has no view of its own). A page on the computer's own server says so instead
+    if (wd === 360) {
+      await ev(`(()=>{const s=S.find(x=>x.t==='Fix the collision bug');s.tx=s.tx||s.msgs;s.tx.push({r:'w',k:'artifact',u:'https://claude.ai/artifact/PhoneDemo01',t:'Collision notes',v:'1'},{r:'a',x:'The notes are in an artifact, and the test page runs on the computer.'},{r:'w',k:'local',u:'http://127.0.0.1:5173/',t:'127.0.0.1:5173',v:''});s.msgs=s.tx})()`);
+      await tab('Fix the collision bug', 'chat'); await ev(`document.querySelector('.pane.on .log').scrollTop=1e6`); await w(500);
+      const rw = await ev(`[...document.querySelectorAll('.pane.on .wrow')].map(r=>r.querySelector('b').textContent+'|'+(r.querySelector('[data-a=wview]')?'View':r.querySelector('p+.wk')?.textContent||''))`);
+      check('360 px: the chat shows the pages an agent opened, with View', rw.join() === 'Collision notes|View,127.0.0.1:5173|On the computer', rw);
+      await shot('w360-pages');
+      await ev(`document.querySelector('.pane.on .wrow [data-a=wview]').click()`); await w(1000);
+      check("360 px: View opens the page in the phone's browser", /relay> open https:\/\/claude\.ai\/artifact\/PhoneDemo01/.test(fs.readFileSync(W + '/relay.log', 'utf8')));
+      await tab('Fix the collision bug', 'web'); await shot('w360-browser');
+      check('360 px: the Browser tab says what the page is, with Open', await ev(`document.querySelector('.pane.on .wph b')?.textContent==='Collision notes'&&!!document.querySelector('.pane.on .wph [data-a=wopen]')&&!document.querySelector('.pane.on .wv')`));
+    }
     for (const [h, n] of [['files', 'files'], ['agents', 'agents'], ['connectors', 'connectors'], ['auto-check-the-open-pull-requests', 'scheduled']]) {
       await ev(`location.hash='${h}'`); await w(1300);
       const t = await ev(`({top:getComputedStyle(document.querySelector('#ttl')).visibility==='visible'?document.querySelector('#ttl').textContent:'',h1:document.querySelector('#main .ph h1')?.textContent||''})`);

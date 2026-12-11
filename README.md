@@ -87,9 +87,9 @@ thick wet paint, and every session's reply box has it too.
   </tr>
 </table>
 
-Each session has a Chat, a Terminal and a Changes tab (Gemini CLI and shells: Terminal and Changes). The chat is
-read from the agent's own transcript, so it is what the agent actually did: messages in full, and tool calls folded
-into one line (*Read 2 files, searched once*) that opens to show them. Replies go to the agent's terminal; one sent
+Each session has a Chat, a Terminal, a Browser and a Changes tab (Gemini CLI and shells: Terminal, Browser and
+Changes). The chat is read from the agent's own transcript, so it is what the agent actually did: messages in full,
+and tool calls folded into one line (*Read 2 files, searched once*) that opens to show them. Replies go to the agent's terminal; one sent
 while the agent is still working shows as *Queued* until the agent takes it in. The paperclip attaches files and
 folders, and `/` suggests the agent's own commands (`/compact`, `/model` and the rest).
 
@@ -100,6 +100,33 @@ Right-click a session in the sidebar, or use its ⋯ button, to rename it (F2) o
 tmux session; the agent's conversation stays on disk for Resume. Drag one session onto another to put them side by
 side: up to four tile in one page, each edged with SI's rainbow, brightest on the one you're in. Drag one out by its
 title, or choose Ungroup, to split them again.
+
+### Browser and live artifacts
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/browser-view-dark.webp"><img src="docs/browser-view-light.webp" alt="The chat of Add a dark mode to Settings: after Wrote in a doc 3 times, a row with a globe, Dark mode plan, Claude Doc and a View button; after Published an artifact, a row Settings preview, Artifact, View; then Claude says here is a preview of the new Settings page. A small dot sits on the Browser tab" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/browser-dark.webp"><img src="docs/browser-light.webp" alt="The Browser tab of the same session: back, forward and reload, the artifact's address, Open in browser, and the page itself, a Settings preview with Light, Dark and System, Dark chosen, at version 2" width="100%"></picture></td>
+  </tr>
+  <tr>
+    <td align="center"><b>View</b><br>A row in the chat where the agent made the page</td>
+    <td align="center"><b>Browser</b><br>The page in the session's own tab, new versions included</td>
+  </tr>
+</table>
+
+When an agent publishes an artifact, writes a Claude Doc, starts a dev server or writes an HTML file in its folder,
+the chat shows a row where it happened: the page's name, what it is, and View. View opens the page in the session's
+Browser tab: a real browser, with back, forward, reload, an address bar and Open in browser. A new version of an
+artifact that's open there loads again by itself, even while you're on another tab, and a Claude Doc fills in as the
+agent writes it. A dot on the Browser tab means a new page is waiting; click the tab to see it. To have SI switch to a
+new page by itself, choose *Switch to it automatically* under Settings, Browser: it does so only while you're watching
+that session and not typing.
+
+SI finds these pages in Claude Code's and Codex's transcripts, and local addresses (`localhost`, `127.0.0.1`) on any
+session's screen, Gemini CLI and shells included. The browser keeps its own cookies and sign-ins, apart from SI's: to
+see a private artifact, sign in to claude.ai there once. It opens web pages, and HTML files only from the session's
+own folder. It refuses downloads and everything a page asks for (camera, microphone, notifications, location), and a
+page can't reach SI, or files outside its session's folder. On the phone, View opens the page in the phone's browser.
 
 ### Answering from the chat
 
@@ -281,7 +308,7 @@ read the notes for the project they're in.
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.webp"><img src="docs/settings-light.webp" alt="Settings: under Appearance, Theme (System, Light or Dark), Window (Glass or Solid) and a Glass opacity slider; under SI, Where SI lives (In the app, Desktop or Hidden), with a note that on the desktop SI stays where you put it; under Phone, Pair a phone, then Pings and Stay awake, both off" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.webp"><img src="docs/settings-light.webp" alt="Settings: under Appearance, Theme (System, Light or Dark), Window (Glass or Solid) and a Glass opacity slider; under SI, Where SI lives (In the app, Desktop or Hidden), with a note that on the desktop SI stays where you put it; under Browser, When an agent opens a page (Show a View button or Switch to it automatically); under Phone, Pair a phone" width="100%"></picture></td>
     <td valign="top">
       <b>Glass.</b> On Hyprland with blur on, the window turns to frosted glass and follows your blur settings
       live. Settings can make it solid, or change how see-through it is.<br><br>
