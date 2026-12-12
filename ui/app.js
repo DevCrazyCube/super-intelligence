@@ -56,7 +56,7 @@ function toast(t,o={}){const d=document.createElement('div');d.className='toast'
   d.innerHTML=`${o.open?'<span class="dot nd"></span>':'<span></span>'}<span>${inl(esc(t))}</span>${b}`;$('#toasts').append(d);M.pop(d,{y:16,scale:.97,origin:'50% 100%',d:.6});setTimeout(()=>M.out(d,()=>d.remove(),{y:10}),o.open||o.undo?8000:3500)}
 function alertNeed(s){APP&&APP.phone&&APP.phone.ping&&APP.phone.ping(s.main?'main':s.id);if(s.main){window.SIM?.say('I need your OK on something. The choices are in my chat.');if(R().v==='home')paintMain();return}if(onScreen(s))return;toast(`${AG[s.ag].n} in ${PJ[s.p].n} ${s.st==='approve'?(s.real?'needs your answer':'wants to run a command'):'asked you something'}`,{open:s.id})}
 function openModal(h){const m=$('#modal');++st.mt;if(G)G.killTweensOf(m);m.innerHTML=h;m.classList.add('on');M.scrim(m,true);M.pop(m.firstElementChild,{y:14,scale:.965,d:.6});M.segs(m);setTimeout(()=>{const f=m.querySelector('[autofocus],textarea,input[type=text],select,.btn.pri');if(f)f.focus()},30)}
-function closeModal(){const m=$('#modal');if(!m.classList.contains('on'))return;if(st.skr&&st.skr.token&&APP)APP.skillForget(st.skr.token);st.skr=null;if($('#phf'))APP.phone.stop();const k=++st.mt;M.out(m.firstElementChild,null,{y:8,scale:.975});M.scrim(m,false,()=>{if(st.mt!==k)return;m.classList.remove('on');m.innerHTML=''})}
+function closeModal(){const m=$('#modal');if(!m.classList.contains('on'))return;if(st.skr&&st.skr.token&&APP)APP.skillForget(st.skr.token);st.skr=null;if($('#phf')){APP.phone.stop();phonePaint()}const k=++st.mt;M.out(m.firstElementChild,null,{y:8,scale:.975});M.scrim(m,false,()=>{if(st.mt!==k)return;m.classList.remove('on');m.innerHTML=''})}
 const dhd=(t,id='')=>`<div class="dhd"><h2${id?` id="${id}"`:''}>${esc(t)}</h2><button type="button" class="ib" data-a="close" aria-label="Close">${ic('x')}</button></div>`;
 const MOD=/Mac|iP(hone|ad)/.test(navigator.platform)?'⌘':'Ctrl';
 function ask(t,b,btn,fn,cls=''){st.cfm=fn;openModal(`<div class="dlg glow" role="dialog" aria-label="${esc(t)}"><h2>${esc(t)}</h2><p>${b}</p><div class="dact"><button class="btn gh" data-a="close">Cancel</button><button class="btn pri${cls?' '+cls:''}" data-a="cfm">${esc(btn)}</button></div></div>`)}
@@ -70,6 +70,7 @@ const R=()=>{const h=location.hash.slice(1)||'home';
   if(h==='skills')return {v:'skills',tab:'agents'};
   if(h==='memory')return {v:'memory',tab:'agents'};
   if(h==='projects')return {v:'files',tab:'files'};
+  if(h==='settings')return {v:'settings',tab:'',title:'Settings'};
   const ar=autoRoute(h);if(ar)return ar;
   if(TABS.some(t=>t[0]===h))return {v:h,tab:h};
   return {v:'home',tab:'home'}};
@@ -97,7 +98,7 @@ function side(){const r=R(),nn=S.filter(needs).length;
   $('#slist').innerHTML=L2.length?L2.map(e=>e.g?growH(e.g,r.g===e.g):srowH(e.s,r.s===e.s&&!r.g)).join(''):`<p class="hint" style="padding:4px 10px">Sessions you start show up here.</p>`;
   if(seen.size)$('#slist').querySelectorAll('a.nr').forEach(a=>{if(!seen.has(a.getAttribute('href')))M.slideIn(a.parentNode)})}
   M.ind($('#nav'));M.ind($('#slist'));
-  $('#sfoot').innerHTML=`<button class="nr" data-a="settings">${ic('tune')}Settings</button>`+(APP?`<p>SI ${esc(APP.version)} on ${esc(APP.host||'this machine')}</p>`:`<div class="use">${logo('claude')}<span>Claude</span><span class="num">62%</span><div class="bar"><i style="width:62%"></i></div></div><div class="use">${logo('codex')}<span>Codex</span><span class="num">41%</span><div class="bar"><i style="width:41%"></i></div></div><p>Of each 5-hour limit, sample numbers. The sessions are scripted; the folders are yours.</p>`);
+  $('#sfoot').innerHTML=`<a class="nr${r.v==='settings'?' on':''}" href="#settings"${r.v==='settings'?' aria-current="page"':''}>${ic('tune')}<span class="nl">Settings</span></a>`+(APP?`<p>SI ${esc(APP.version)} on ${esc(APP.host||'this machine')}</p>`:`<div class="use">${logo('claude')}<span>Claude</span><span class="num">62%</span><div class="bar"><i style="width:62%"></i></div></div><div class="use">${logo('codex')}<span>Codex</span><span class="num">41%</span><div class="bar"><i style="width:41%"></i></div></div><p>Of each 5-hour limit, sample numbers. The sessions are scripted; the folders are yours.</p>`);
   $('#ttl').textContent=r.title||(r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='skills'?'Skills':r.v==='memory'?'Memory':TABS.find(t=>t[0]===r.tab)[1]);schedPaint(r);topPaint()}
 
 const hdr=o=>`${o.back?`<a class="back" href="#${o.back[0]}">${ic('back')}${o.back[1]}</a>`:''}<header class="ph"><div><h1>${o.t}</h1>${o.sub?`<p class="sub">${o.sub}</p>`:''}</div>${o.act?`<div class="acts">${o.act}</div>`:''}</header>`;
@@ -147,7 +148,7 @@ const SL_SI=()=>[
   ['needs','Ask SI what needs you',()=>mainAsk('What needs me?')],
   ['status','Ask SI how everyone is doing',()=>mainAsk('How is everyone doing?')],
   ['clear','Start a new conversation with SI',()=>mainNew()],
-  ['theme','Switch between light and dark',()=>{const d=document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);PREF.theme=d?'light':'dark';savePrefs();applyLook()}],
+  ['theme','Switch between light and dark',()=>{const d=document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);PREF.theme=d?'light':'dark';savePrefs();applyLook();segPick('theme',PREF.theme)}],
   ['settings','Open Settings',()=>openSettings()],
   ...(APP?[['desktop','Let SI out onto the desktop',()=>setBuddy('desk')]]:[])];
 const SL_AG={claude:[['clear','Clear the conversation'],['compact','Summarise the conversation to free up context'],['context','Show what fills the context'],['model','Choose the model'],['cost','Show what this session has cost'],['review','Review a pull request'],['init','Write a CLAUDE.md for this project'],['memory','Edit Claude Code’s memory files'],['agents','Manage subagents'],['help','Show Claude Code’s help']],
@@ -259,9 +260,9 @@ window.buddyClick=()=>{if(R().v!=='home'){go('home');setTimeout(()=>$('#mq')?.fo
 window.buddyMenu=(x,y)=>showCtx(x,y,`<button role="menuitem" data-a="go" data-v="home">${ic('chat')}<span>Talk to SI</span></button>${APP&&APP.buddy?`<button role="menuitem" data-a="bdesk">${ic('upload')}<span>Release to the desktop</span></button>`:`<button role="menuitem" disabled title="Only in the SI app">${ic('upload')}<span>Release to the desktop</span></button>`}<button role="menuitem" data-a="bhide">${ic('eye')}<span>Hide SI</span></button>`);
 async function setBuddy(v){if(v==='desk'){if(!APP)return;const r=await APP.buddy(true);if(r&&r.error){toast(r.error);return}toast('SI is on your desktop now. Click it to bring this window up, or right-click it for options.')}
   else if(PREF.buddy==='desk'&&APP)await APP.buddy(false);
-  PREF.buddy=v;savePrefs();window.SIM?.hide(v!=='app');if(v==='off')toast('SI is hidden. Bring it back in Settings.')}
+  PREF.buddy=v;savePrefs();window.SIM?.hide(v!=='app');segPick('buddy',v);if(v==='off')toast('SI is hidden. Bring it back in Settings.')}
 addEventListener('sim:ready',()=>window.SIM.hide((PREF.buddy||'app')!=='app'));
-APP&&APP.onBuddyBack&&APP.onBuddyBack(()=>{PREF.buddy='app';savePrefs();window.SIM?.hide(false);const r=$('input[name=buddy][value=app]');if(r){r.checked=true;M.seg(r.closest('.seg'))}});
+APP&&APP.onBuddyBack&&APP.onBuddyBack(()=>{PREF.buddy='app';savePrefs();window.SIM?.hide(false);segPick('buddy','app')});
 APP&&APP.onCursor&&APP.onCursor((x,y)=>window.SIM?.cursor(x,y));
 if(APP&&APP.pointerOut){document.documentElement.addEventListener('mouseleave',()=>APP.pointerOut(true));document.documentElement.addEventListener('mouseenter',()=>APP.pointerOut(false))}
 
@@ -820,22 +821,28 @@ function finishPick(nodes){const s=SS[fm.pick?.sid];fm.pick=null;nodes=nodes.fil
 /* highlights the typed words in a match */
 const mark1=(t,ws)=>{let h=esc(t);for(const w of ws){const i=h.toLowerCase().indexOf(w);if(i>=0&&!/[<>&]/.test(h.slice(i,i+w.length)))h=h.slice(0,i)+'<mark>'+h.slice(i,i+w.length)+'</mark>'+h.slice(i+w.length)}return h};
 
-/* settings: theme, and the window's glass */
+/* settings: a page of their own, like Agents. A row says what it sets and, in one line, what that does, with its
+   control on the right; a section is its name over its rows */
 const PREF=(()=>{try{return JSON.parse(localStorage.getItem('si.prefs')||'{}')}catch{return {}}})();
 const savePrefs=()=>{try{localStorage.setItem('si.prefs',JSON.stringify(PREF))}catch{}};
 let LOOK={blur:false,compositor:null};
 function applyLook(){const r=document.documentElement;if(PREF.theme==='light'||PREF.theme==='dark')r.dataset.theme=PREF.theme;else delete r.dataset.theme;if(APP&&APP.lookTheme)APP.lookTheme(PREF.theme||'system');
   r.toggleAttribute('data-glass',!!APP&&PREF.glass!=='solid'&&!!LOOK.blur);r.style.setProperty('--ga',PREF.ga??.72)}
-const lookNote=()=>!LOOK.compositor?'Glass needs a compositor that blurs windows, like Hyprland or KWin.':LOOK.blur?`${esc(LOOK.compositor)} blurs what's behind windows, so the desktop shows through SI. Turn blur off there and SI goes solid on its own.`:`${esc(LOOK.compositor)}'s blur is off, so SI stays solid. It turns to glass when you switch blur on.`;
-function openSettings(){const g=PREF.glass==='solid'?'solid':'system',ga=PREF.ga??.72;
-  openModal(`<form class="dlg glow" id="setf" aria-label="Settings" tabindex="-1" autofocus>${dhd('Settings')}
-<h3 class="sg">Appearance</h3><div class="sets">
-<div class="set"><div><b>Theme</b></div><div class="seg" data-k="theme" role="radiogroup" aria-label="Theme">${[['system','System'],['light','Light'],['dark','Dark']].map(([k,l])=>`<label><input type="radio" name="theme" value="${k}"${(PREF.theme||'system')===k?' checked':''}><span>${l}</span></label>`).join('')}</div></div>
-${PHONE?'':APP?`<div class="set"><div><b>Window</b><small id="lookn">${lookNote()}</small></div><div class="seg" data-k="glass" role="radiogroup" aria-label="Window background"><label><input type="radio" name="glass" value="system"${g==='system'?' checked':''}><span>Glass</span></label><label><input type="radio" name="glass" value="solid"${g==='solid'?' checked':''}><span>Solid</span></label></div></div>
-<div class="set" id="gaset"${g==='solid'?' hidden':''}><div><b>Glass opacity</b><small>Lower lets more of the desktop through.</small></div><div class="rng"><input type="range" id="gas" min=".35" max=".95" step=".01" value="${ga}" style="--p:${gaP(ga)}" aria-label="Glass opacity"><span class="num" id="gav">${Math.round(ga*100)}%</span></div></div>`:`<div class="set"><div><b>Window</b><small>In the SI app the window turns to glass when your compositor blurs windows, and follows that setting live.</small></div></div>`}
-</div><h3 class="sg">SI</h3><div class="sets">
-<div class="set"><div><b>Where SI lives</b>${PHONE?'':`<small>${APP&&APP.buddy?'On the desktop SI stays where you put it. Drag it to move it, click it to talk.':'In the app, SI can also live on your desktop, outside the window.'}</small>`}</div><div class="seg" data-k="buddy" role="radiogroup" aria-label="Where SI lives">${[['app','In the app'],...(APP&&APP.buddy?[['desk','Desktop']]:[]),['off','Hidden']].map(([k,l])=>`<label><input type="radio" name="buddy" value="${k}"${(PREF.buddy||'app')===k?' checked':''}><span>${l}</span></label>`).join('')}</div></div>
-</div>${webSets()}${phoneSets()}<div class="dact"><button type="button" class="btn pri" data-a="close">Done</button></div></form>`);const ph=APP&&APP.phone;if(ph)(ph.get||ph.topic)().then(o=>{if(o&&!o.error){PH=o;phonePaint()}})}
+const lookNote=()=>!LOOK.compositor?'Glass needs a compositor that blurs windows, like Hyprland or KWin.':LOOK.blur?`${esc(LOOK.compositor)}’s blur is on, so the desktop shows through.`:`${esc(LOOK.compositor)}’s blur is off, so SI stays solid until you turn it on.`;
+const setRow=(b,note,ctl='',at='')=>`<div class="set"${at}><div><b>${b}</b><small${note.id?` id="${note.id}"`:''}>${note.t||note}</small></div>${ctl}</div>`;
+const segH=(k,lab,opts,cur)=>`<div class="seg" data-k="${k}" role="radiogroup" aria-label="${lab}">${opts.map(([v,l])=>`<label><input type="radio" name="${k}" value="${v}"${cur===v?' checked':''}><span>${l}</span></label>`).join('')}</div>`;
+// a choice made elsewhere (the palette, SI's menu) shows on the page too
+function segPick(k,v){const r=$(`input[name=${k}][value=${v}]`);if(r&&!r.checked){r.checked=true;M.seg(r.closest('.seg'))}}
+const setSec=(h,first)=>h?`<section class="sec${first?' first':''}">${h}</section>`:'';
+V.settings=()=>{const g=PREF.glass==='solid'?'solid':'system',ga=PREF.ga??.72,ph=APP&&APP.phone;if(ph)(ph.get||ph.topic)().then(o=>{if(o&&!o.error){PH=o;phonePaint()}});
+  return `<div class="page">${hdr({t:'Settings'})}${setSec(`<h3 class="sg">Appearance</h3><div class="sets">
+${setRow('Theme',`System follows ${PHONE?'this phone':'your computer'}’s light or dark mode.`,segH('theme','Theme',[['system','System'],['light','Light'],['dark','Dark']],PREF.theme||'system'))}
+${PHONE?'':APP?setRow('Window',{id:'lookn',t:lookNote()},segH('glass','Window background',[['system','Glass'],['solid','Solid']],g))+
+setRow('Glass opacity','Lower lets more of the desktop through.',`<div class="rng"><input type="range" id="gas" min=".35" max=".95" step=".01" value="${ga}" style="--p:${gaP(ga)}" aria-label="Glass opacity"><span class="num" id="gav">${Math.round(ga*100)}%</span></div>`,` id="gaset"${g==='solid'?' hidden':''}`)
+:setRow('Window','In the SI app it turns to glass when your compositor blurs windows.')}
+${setRow('Where SI lives',PHONE?'Show SI on your pages, or hide it.':APP&&APP.buddy?'On the desktop SI stays where you put it. Drag to move, click to talk.':'In the app, SI can also live on your desktop, outside the window.',segH('buddy','Where SI lives',[['app','In the app'],...(APP&&APP.buddy?[['desk','Desktop']]:[]),['off','Hidden']],PREF.buddy||'app'))}
+</div>`,1)}${setSec(webSets())}${setSec(phoneSets())}</div>`};
+const openSettings=()=>go('settings');
 const gaP=v=>((v-.35)/.6).toFixed(3);
 
 /* SI on your phone. On the computer: pair a phone by showing it a code, ping it when something needs you, and keep the
@@ -1049,7 +1056,7 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.id==='nsp'){$('#nsw').innerHTML=wsOpts(t.value);const q=$('#nsq').value;if(q&&$('#nsb'))$('#nsb').value='agent/'+slug(q)}
   else if(t.id==='nswt'){$('#nsb').hidden=!t.checked;$('#nsw .hint').hidden=!t.checked}
   else if(t.name==='ag'){M.seg(t.closest('.seg'));aiFieldSet(t.value);const sh=t.value==='shell';$('#nsl').textContent=sh?'First command':'First message';$('#nsq').placeholder=sh?'For example git status':'What should it do?'}});
-document.addEventListener('submit',e=>{if(e.target.classList?.contains('note')){e.preventDefault();memSave(e.target);return}const f=e.target.id;if(f==='nsf'){e.preventDefault();createSess()}else if(f==='mf'){e.preventDefault();MAIN.wait?mainStop():mainAsk($('#mq').value)}else if(f==='skf'){e.preventDefault();skSubmit()}else if(f==='setf'){e.preventDefault();closeModal()}});
+document.addEventListener('submit',e=>{if(e.target.classList?.contains('note')){e.preventDefault();memSave(e.target);return}const f=e.target.id;if(f==='nsf'){e.preventDefault();createSess()}else if(f==='mf'){e.preventDefault();MAIN.wait?mainStop():mainAsk($('#mq').value)}else if(f==='skf'){e.preventDefault();skSubmit()}});
 document.addEventListener('dblclick',e=>{const nx=e.target.closest('.note:not(.ed) .nx');if(nx){const n=nx.closest('.note');memEdit(n.dataset.p,n.dataset.k);return}const r=e.target.closest('#rlist .rr');if(r){st.rsel=r.dataset.v;createSess();return}
   const n=e.target.closest('#slist a.nr[data-s] .t');if(n){e.preventDefault();getSelection()?.removeAllRanges();renStart(SS[n.parentNode.dataset.s])}});
 // right-click on a session in the sidebar, or the menu key on one: Rename and Delete

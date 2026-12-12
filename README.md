@@ -123,7 +123,7 @@ the chat shows a row where it happened: the page's name, what it is, and View. V
 Browser tab: a real browser, with back, forward, reload, an address bar and Open in browser. A new version of an
 artifact that's open there loads again by itself, even while you're on another tab, and a Claude Doc fills in as the
 agent writes it. A dot on the Browser tab means a new page is waiting; click the tab to see it. To have SI switch to a
-new page by itself, choose *Switch to it automatically* under Settings, Browser: it does so only while you're watching
+new page by itself, choose *Switch to it* under Settings, Browser: it does so only while you're watching
 that session and not typing.
 
 SI finds these pages in Claude Code's and Codex's transcripts, and local addresses (`localhost`, `127.0.0.1`) on any
@@ -312,7 +312,7 @@ read the notes for the project they're in.
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.webp"><img src="docs/settings-light.webp" alt="Settings: under Appearance, Theme (System, Light or Dark), Window (Glass or Solid) and a Glass opacity slider; under SI, Where SI lives (In the app, Desktop or Hidden), with a note that on the desktop SI stays where you put it; under Browser, When an agent opens a page (Show a View button or Switch to it automatically); under Phone, Pair a phone" width="100%"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.webp"><img src="docs/settings-light.webp" alt="Settings, a page of its own at the foot of the sidebar: each row a name and one line on what it does, its control on the right. Under Appearance, Theme (System, Light or Dark), Window (Glass or Solid), a Glass opacity slider at 72%, and Where SI lives (In the app, Desktop or Hidden); under Browser, When an agent opens a page (Show a View button or Switch to it); under Phone, Pair a phone, then Pings and Stay awake, both switched off" width="100%"></picture></td>
     <td valign="top">
       <b>Glass.</b> On Hyprland with blur on, the window turns to frosted glass and follows your blur settings
       live. Settings can make it solid, or change how see-through it is.<br><br>

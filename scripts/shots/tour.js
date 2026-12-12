@@ -61,7 +61,7 @@ The others are fine:
     newSess(); await w(900); type($('#nsq'), 'Add a weekly summary screen: streaks, best day, and a sparkline per habit');
     await shot(`new-${theme}`, 700); closeModal(); await w(600);
     newSess(null, undefined, '', '', 'resume'); await until(() => $('#rlist .rr'), 20000); await shot(`resume-${theme}`, 900); closeModal(); await w(600);
-    openSettings(); await shot(`settings-${theme}`, 1100); closeModal(); await w(600);
+    go('settings'); await until(() => PH && $('#phs .tg')); await shot(`settings-${theme}`, 1300); go('home'); await w(600);
   }
 
   /* Connectors and sessions on a schedule, after the rest so the pictures above don't change. Each step runs SI's own

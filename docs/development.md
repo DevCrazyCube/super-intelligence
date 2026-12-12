@@ -5,7 +5,7 @@
 | Path | What it is |
 | --- | --- |
 | `ui/` | The interface: plain HTML, CSS and JavaScript, no framework and no bundler |
-| `ui/app.js` | Routing, the SI tab, sessions, chat, dialogs, settings |
+| `ui/app.js` | Routing, the SI tab, sessions, chat, dialogs, the Settings page |
 | `ui/fm.js` | The file manager |
 | `ui/mascot.js` | SI, the mascot, drawn with three.js; `ui/buddy.html` is the page for its desktop window, `ui/spot.html` its launcher card |
 | `ui/paint.js` | The marbled paint in SI's box and a session's reply box: a small WebGL2 fluid simulation |

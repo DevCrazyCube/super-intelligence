@@ -101,7 +101,7 @@ function webRow(m){const host=m.k==='local'?'':webHost(m.u),far=PHONE&&!webRemot
   return `<div class="wrow">${ic('globe')}<p><b>${esc(m.t||host)}</b>${far?'':`<span class="wk">${esc(WEBK[m.k]||'Page')}</span>`}</p>${btn}</div>`}
 
 /* Settings */
-const webSets=()=>PHONE?'':`<h3 class="sg">Browser</h3><div class="sets"><div class="set"><div><b>When an agent opens a page</b><small>A View button shows where it happens in the chat. Switching waits until you’re watching that session and not typing.</small></div><div class="seg" data-k="webswitch" role="radiogroup" aria-label="When an agent opens a page">${[['view','Show a View button'],['switch','Switch to it automatically']].map(([k,l])=>`<label><input type="radio" name="webswitch" value="${k}"${(PREF.webSwitch||'view')===k?' checked':''}><span>${l}</span></label>`).join('')}</div></div></div>`;
+const webSets=()=>PHONE?'':`<h3 class="sg">Browser</h3><div class="sets">${setRow('When an agent opens a page','Switching waits until you’re watching that session and not typing.',segH('webswitch','When an agent opens a page',[['view','Show a View button'],['switch','Switch to it']],PREF.webSwitch||'view'))}</div>`;
 
 /* events */
 // app.js's click handler sends wview, wnav, wext and wopen here; s is the session the button belongs to

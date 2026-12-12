@@ -112,11 +112,14 @@ async function cdp(url) {
   check('a session started on the phone runs on the computer', sid && await (async () => { for (let i = 0; i < 40; i++) { await w(250); if (/si-/.test(tmux('ls'))) { if ((JSON.parse(si('status', '--json')).sessions || []).some(s => s.id === sid)) return true } } return false })(), { sid });
   await ev(`go('home')`); await w(600);
 
-  // settings on the phone: where its pings come from
-  await ev(`openSettings()`); await until(`!!document.querySelector('#phs [data-a=phsub]')`, 6000);
+  // settings on the phone, a page like the others: where its pings come from. Every row fits the width, a choice
+  // fills it under its row, and nothing runs off the side
+  await ev(`location.hash='settings'`); await until(`!!document.querySelector('#phs [data-a=phsub]')`, 6000);
   await ev(`document.querySelector('#phs').scrollIntoView({block:'end'})`); await w(700); await shot('phone-5-settings');
+  const sl = await ev(`(()=>{const m=document.querySelector('#main'),rows=[...m.querySelectorAll('.set')].filter(r=>r.offsetParent),segs=[...m.querySelectorAll('.set>.seg')];return {rows:rows.length,fit:rows.every(r=>{const b=r.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth}),wide:m.scrollWidth<=m.clientWidth,segs:segs.length,full:segs.every(s=>Math.abs(s.offsetWidth-s.parentElement.offsetWidth)<1),under:segs.every(s=>s.getBoundingClientRect().top>=s.previousElementSibling.getBoundingClientRect().bottom)}})()`);
+  check('Settings fits the phone, each choice under its row and the full width', sl.rows >= 4 && sl.fit && sl.wide && sl.segs >= 2 && sl.full && sl.under, sl);
   await ev(`document.querySelector('#phs [data-a=phsub]').click()`); await w(300);
-  await ev(`closeModal()`);
+  await ev(`location.hash='home'`); await w(300);
 
   // the views at a small and a large phone's width: Home with SI's conversation behind it (all four links), SI's
   // conversation, a session's chat, terminal and changes, and the pages with a header of their own
@@ -151,7 +154,7 @@ async function cdp(url) {
       await tab('Fix the collision bug', 'web'); await shot('w360-browser');
       check('360 px: the Browser tab says what the page is, with Open', await ev(`document.querySelector('.pane.on .wph b')?.textContent==='Collision notes'&&!!document.querySelector('.pane.on .wph [data-a=wopen]')&&!document.querySelector('.pane.on .wv')`));
     }
-    for (const [h, n] of [['files', 'files'], ['agents', 'agents'], ['connectors', 'connectors'], ['auto-check-the-open-pull-requests', 'scheduled']]) {
+    for (const [h, n] of [['files', 'files'], ['agents', 'agents'], ['connectors', 'connectors'], ['auto-check-the-open-pull-requests', 'scheduled'], ['settings', 'settings']]) {
       await ev(`location.hash='${h}'`); await w(1300);
       const t = await ev(`({top:getComputedStyle(document.querySelector('#ttl')).visibility==='visible'?document.querySelector('#ttl').textContent:'',h1:document.querySelector('#main .ph h1')?.textContent||''})`);
       check(`${wd} px: ${n} says its name once`, !(t.top && t.h1 && t.top === t.h1), t);

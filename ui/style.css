@@ -559,16 +559,22 @@ kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 
 .seg.ags label>span{height:36px;gap:8px;border-radius:8px;font-size:13.5px}
 .seg.ags .lg{width:18px;height:18px;filter:saturate(.7) opacity(.75);transition:filter .3s var(--ease)}
 .seg.ags input:checked+span .lg,.seg.ags label:hover .lg{filter:none}
-/* settings: rows grouped on a soft panel, a heading over each group */
-.sg{margin:22px 0 8px 2px;font-size:13px;font-weight:600;color:var(--ink3)}
-.dhd+.sg{margin-top:2px}
-.sets{padding:0 16px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--sunk) 55%,transparent)}
-.set{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 20px;padding:14px 0;border-top:1px solid var(--line)}
-.set:first-child{border-top:0}
+/* Settings: plain rows on the page, no panels. A section is its name over rows split by hairlines; a row is what it
+   sets and a line on what that does, with its control on the right, a button as tall as a choice. Where the page is
+   narrow (the phone) a choice or a button goes under its row and a choice fills the width; a switch stays on the right */
+.sg{margin:0 0 8px;font-size:14px;font-weight:700}
+.set{display:flex;align-items:center;gap:12px 24px;min-height:64px;padding:12px 0;border-top:1px solid var(--line)}
 .set[hidden]{display:none}
-.set>div:first-child{flex:1 1 200px}
+.set>div:first-child{flex:1}
 .set b{display:block;font-weight:600}
 .set small{display:block;color:var(--ink3);font-size:13px;line-height:1.45;margin-top:2px;text-wrap:pretty}
+.set>.btn{height:34px}
+@media (pointer:coarse){.set>.btn{height:44px}}
+/* a choice's options are as wide as their words; the switch's drawn track ends where the other controls do */
+.set>.seg label{flex:none}
+.set .tg{margin-right:-6px}
+@container (max-width:560px){.set:has(>.seg,>.rng,>.btn){flex-wrap:wrap}.set:has(>.seg,>.rng,>.btn)>div:first-child{flex-basis:100%}
+ .set>.seg{display:flex;width:100%}.set>.seg label{flex:1 1 0;min-width:max-content}.set>.rng{width:100%}.set>.rng input{flex:1;width:auto}}
 /* the glass slider: SI's colours fill the track up to the thumb */
 .rng{display:flex;align-items:center;gap:12px}
 .rng input{-webkit-appearance:none;appearance:none;width:168px;height:22px;margin:0;background:none;cursor:pointer}
@@ -634,9 +640,9 @@ kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 
 
 /* sidebar: no logo row; the active page's label and icon carry the flowing colours */
 #nav{padding-top:14px}
-#nav .nr.on .nl{background:var(--uc);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:flow 6s linear infinite}
-#nav .nr.on .ic{stroke:url(#g-flow)}
-#nav .nr.on .ic .f{fill:url(#g-flow);opacity:.3}
+:is(#nav,.sfoot) .nr.on .nl{background:var(--uc);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:flow 6s linear infinite}
+:is(#nav,.sfoot) .nr.on .ic{stroke:url(#g-flow)}
+:is(#nav,.sfoot) .nr.on .ic .f{fill:url(#g-flow);opacity:.3}
 .sfoot .nr{margin:0 -10px 8px;width:calc(100% + 20px);font-size:14px}
 /* SI, the mascot: one layer above everything, moved by mascot.js */
 #buddy{position:fixed;left:0;top:0;width:200px;height:200px;z-index:60;pointer-events:none;transform-origin:50% 50%;will-change:transform}

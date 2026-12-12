@@ -94,16 +94,25 @@
   ok('page-sandboxed', pr.length >= 2 && pr.filter(p => p.si).every(p => p.si === 'undefined' && p.req === 'undefined' && p.proc === 'undefined' && p.notify === 'denied' && p.camera !== 'granted' && p.clip !== 'read'), pr.slice(0, 2));
 
   /* nothing is drawn over a page: a dialog, a menu or the drawer hides it */
-  openSettings(); await w(500);
+  ask('A dialog', 'Over the page.', 'OK', () => { }); await w(500);
   ok('hidden-dialog', !placed().length, placed());
-  const set = [...$$('#modal .set')].find(e => /When an agent opens a page/.test(e.textContent));
+  closeModal(); await w(600);
+  ok('back-after-dialog', placed().length === 1, placed());
+
+  /* the choice in Settings, a page of its own: the session's page goes while it's on screen */
+  go('settings'); await w(700);
+  ok('hidden-settings', !placed().length, placed());
+  const set = [...$$('#main .set')].find(e => /When an agent opens a page/.test(e.textContent));
   set?.scrollIntoView({ block: 'center' }); await w(300);
   ok('settings-default', $('input[name=webswitch][value=view]')?.checked && /Show a View button/.test(set?.textContent || '') && /Switch to it/.test(set?.textContent || ''));
+  // the choice is on the row's own line, on the right
+  const sr = set?.getBoundingClientRect(), cr = set?.querySelector('.seg')?.getBoundingClientRect();
+  ok('settings-row', sr && cr && cr.top > sr.top && cr.bottom < sr.bottom && Math.abs(sr.right - cr.right) < 1, [sr, cr]);
   await shot('browser-settings');
   $('input[name=webswitch][value=switch]').click(); await w(300);
   ok('settings-switch', PREF.webSwitch === 'switch' && JSON.parse(localStorage.getItem('si.prefs')).webSwitch === 'switch');
-  closeModal(); await w(600);
-  ok('back-after-dialog', placed().length === 1, placed());
+  go('session-' + s.id); await until(() => placed().length === 1, 5000); await w(300);
+  ok('back-after-settings', s.tab === 'web' && placed().length === 1, [s.tab, placed()]);
   showCtx(300, 300); await w(300); ok('hidden-menu', !placed().length); hideCtx(); await w(400); ok('back-after-menu', placed().length === 1);
 
   /* switching to it, when you asked for that: only while you're watching and not typing */

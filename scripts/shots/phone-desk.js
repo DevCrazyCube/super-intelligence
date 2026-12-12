@@ -11,7 +11,7 @@
 
   await w(3000);
   PREF.theme = 'dark'; applyLook(); go('home'); await w(600);
-  openSettings(); await until(() => $('#phs .tg')); $('#phs').scrollIntoView({ block: 'end' }); await shot('desk-settings-phone', 900);
+  go('settings'); await until(() => PH && $('#phs .tg')); $('#phs').scrollIntoView({ block: 'end' }); await shot('desk-settings-phone', 900);
 
   // pair: the code, and the link phone.sh hands the stand-in phone in place of its camera
   $('#phs [data-a=phpair]').click(); await until(() => $('#phf .qr img'));
@@ -19,14 +19,16 @@
   await APP.writeText(APP.home + '/.pairlink', $('#phf [data-a=phcopy]').dataset.v);
   out.paired = !!(await until(() => $('#phb .empty'), 120000)); out.pairedText = $('#phb')?.textContent.trim();
   await shot('desk-paired', 400);
-  closeModal(); await w(400);
+  // the Settings page under the dialog now names the phone
+  closeModal(); await w(400); out.rowAfterPair = $('#phs .set')?.textContent.replace(/\s+/g, ' ').trim();
+  await shot('desk-settings-paired', 600);
 
   // the phone uses SI now; wait for phone.sh to say it's done, and keep what this window saw meanwhile
   const seen = new Set();
   // phone.sh asks for a second code for the phone app's own code (phone/test/live_test.dart)
   await until(() => { for (const s of S) seen.add(s.t); return toastHas('§pair2') || toastHas('§done') }, 15 * 60000);
   if (toastHas('§pair2')) {
-    quiet(); openSettings(); await until(() => $('#phs [data-a=phpair]')); $('#phs [data-a=phpair]').click(); await until(() => $('#phf .qr img'));
+    quiet(); go('settings'); await until(() => $('#phs [data-a=phpair]')); $('#phs [data-a=phpair]').click(); await until(() => $('#phf .qr img'));
     await APP.writeText(APP.home + '/.pairlink2', $('#phf [data-a=phcopy]').dataset.v);
     out.paired2 = !!(await until(() => $('#phb .empty'), 240000)); out.paired2Text = $('#phb')?.textContent.trim(); closeModal();
   }
