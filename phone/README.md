@@ -18,7 +18,7 @@ SI's page (WebView) ── /rpc ── this app ── SSH ── si rpc ── 
 - **The app** (`lib/`) serves that page on `127.0.0.1` with a one-time token, and passes the page's `/rpc` lines to
   `si rpc` on the computer over SSH (dartssh2). One SSH connection, pinned to the computer's host key; each page load
   gets its own `si rpc`. It also does what a page can't: the camera for pairing, the key in the Android keystore,
-  the back button, links from pings, and reaching the computer again when the phone wakes.
+  the back button, pings and the links in them, and reaching the computer again when the phone wakes.
 - **On the computer**, `si rpc` joins the running app on its control socket. `app/remote.js` serves the phone's calls
   with the same handlers the window uses, and sends it the same events. Calls that only make sense at the computer
   (a desktop file opener, the folder picker, SI on the desktop, pairing) are refused.
@@ -43,11 +43,41 @@ The computer needs an SSH server (`sudo systemctl enable --now sshd`) and Tailsc
 
 Both are off until turned on in Settings → Phone on the computer.
 
-- **Pings**: when a session needs you and SI's window isn't in front, SI posts "Something needs you in SI" to a random
-  ntfy.sh topic, with a link that opens that session in the app. Nothing about the session is sent. Subscribe in the
-  ntfy app (SI on the phone has a Subscribe button in its Settings).
+- **Pings**: when a session needs you and SI's window isn't in front (or it is, but the computer has been idle two
+  minutes or is locked), SI posts "Something needs you in SI." to a random ntfy.sh topic, with a link that opens that
+  session. Nothing about the session is sent. The app shows them itself; no other app is needed. See below.
 - **Stay awake**: while an agent works and the computer is plugged in, SI holds a `systemd-inhibit` lock on sleep,
   idle and the lid switch, so the phone can still reach it. The lock ends with SI, however SI ends.
+
+## Pings
+
+The app learns the topic from the computer when it reaches it (`phone:topic`, and again the moment pings are turned on
+or off there) and keeps it. While pings are on, a foreground service (`android/.../PingService.kt`) keeps a line open
+to the topic, so pings come with the app closed and the phone asleep. It reads ntfy's JSON stream (`Pings.kt`): after
+a drop it asks again with `?since=` the last ping, so none are lost, shows each ping once, waits a little longer each
+time the line drops again soon (from a second to five minutes), and reaches the topic again at once when the network
+changes. It starts when the app opens, after the phone restarts and after an update, and stops when pings are turned
+off on the computer or the phone forgets it.
+
+- A ping is a notification on the **Needs you** channel: SI, and the generic line (anything else someone might post to
+  the topic shows as that line too, and opens no link). One a session; a tap opens that session.
+- While it waits, Android shows **Ready for pings**, a silent notice on a channel of its own. Turn that channel off to
+  hide it; pings still come.
+- The service is of type `remoteMessaging`: it carries messages from your own computer to your phone, has no daily
+  time limit (`dataSync` gets six hours a day from Android 15), needs no other permission first (`connectedDevice`
+  does), and Android lets it start after a restart.
+- On Android 13 and later SI asks to show notifications the first time pings are on, with the app open. If that's
+  refused, the phone's Settings say so, and Allow asks again or opens Android's settings for SI.
+- Some phones stop apps in the background to save battery. If pings stop coming, set SI's battery use to Unrestricted
+  in Android's settings for SI.
+
+Another device without the app (an iPhone, say) can still get them in the ntfy app, from the topic Settings shows on
+the computer.
+
+To check it on a phone: turn pings on in Settings → Phone on the computer, open SI on the phone and allow notifications,
+close the app, and tap Test on the computer. A ping should come within seconds, and tapping it should open SI. Then
+lock the phone for a few minutes, make a session ask something, and leave the computer's window: its ping should open
+that session. After restarting the phone, Test should still come without opening SI first.
 
 ## Building
 
@@ -61,9 +91,13 @@ The release key lives outside the repository: `key.properties` (storeFile, store
 
 ## Testing
 
-- `flutter test`: pairing, the phone's key, the local server and the page's line, in plain Dart.
+- `flutter test`: pairing, the phone's key, the local server, the page's line, and what the app does with the
+  computer's answer about pings, in plain Dart.
+- `sh scripts/shots/pings_unit.sh`: the reader for ntfy's stream (`Pings.kt`) on a plain JVM, against a stand-in.
 - `sh scripts/shots/phone.sh`: the whole thing without a phone. The example world and stand-in agents, SI offscreen,
   an SSH server of the test's own on a free port of 127.0.0.1, `scripts/shots/relay.js` standing in for this app's
   shell, and the phone's page in headless Chrome at 390×844 (`phone-tour.js`), which pairs, opens the drawer, answers
   a question from its card, types in a terminal with the key row, starts a session, and opens SI again after it quits.
-  With `FLUTTER` set it also runs `test/live_test.dart`, this app's own code against the same SI over SSH.
+  On the way it checks pings: the topic the phone learns, pings turned off and on at once, Allow in the phone's
+  Settings (relay.js stands in for Android), and Test on the computer reaching a stand-in for ntfy.sh. With `FLUTTER`
+  set it also runs `test/live_test.dart`, this app's own code against the same SI over SSH.

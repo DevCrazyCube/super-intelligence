@@ -7,6 +7,8 @@
   const token = new URLSearchParams(location.search).get('t') || '';
   const wait = new Map(), on = {};
   let ws = null, seq = 0, live = false, booted = false, info = null, was = null, link = null;
+  // the app's side of pings: whether Android lets SI show them ({"$":"pings"}), for Settings
+  let pings = {};
 
   // bytes (a pasted image) travel as base64
   const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) };
@@ -35,7 +37,11 @@
     si.pickFolder = async () => { window.toast && window.toast('Choose a folder on the computer, or type its path.'); return {} };
     si.openPath = async () => ({ error: 'That opens on the computer. Text files open here in SI.' });
     si.pathFor = () => null;
-    si.phone = { topic: () => ipcRenderer.invoke('phone:topic') };
+    si.phone = {
+      topic: async () => { const o = await ipcRenderer.invoke('phone:topic'); return o && !o.error ? { ...o, ...pings } : o },
+      allow: () => shell('allow'),
+      onPings: cb => { (on['si:pings'] ||= []).push((_e, o) => cb(o)) },
+    };
     si.shell = { open: url => shell('open', { url }), forget: () => shell('forget') };
   }
 
@@ -108,6 +114,7 @@
       let m; try { m = JSON.parse(e.data) } catch { return }
       if (m.$ === 'state') return state(m.a || {});
       if (m.$ === 'link') { if (booted) go(m.a.id); else link = m.a.id; return }
+      if (m.$ === 'pings') { pings = m.a || {}; emit('si:pings', [pings]); return }
       if (m.$) return;
       if ('i' in m) { const f = wait.get(m.i); if (f) { wait.delete(m.i); f(revive(m.r)) } return }
       if (m.e === 'hello') { info = m.a && m.a[0] || {}; live = true; if (!booted) boot(); return }

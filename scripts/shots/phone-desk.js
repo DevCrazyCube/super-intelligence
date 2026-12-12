@@ -23,10 +23,20 @@
   closeModal(); await w(400); out.rowAfterPair = $('#phs .set')?.textContent.replace(/\s+/g, ' ').trim();
   await shot('desk-settings-paired', 600);
 
-  // the phone uses SI now; wait for phone.sh to say it's done, and keep what this window saw meanwhile
-  const seen = new Set();
+  // Test, in Settings → Phone: SI posts to the stand-in ntfy (phone.sh shows what it got)
+  quiet(); openSettings(); await until(() => $('#phs [data-a=phtest]'));
+  out.pingsText = $('#phs').textContent.replace(/\s+/g, ' ').match(/Pings.*?ntfy app/)?.[0];
+  $('#phs [data-a=phtest]').click(); out.test = await until(() => toastHas('Sent a test ping') || toastHas('ntfy'));
+  out.testToast = [...document.querySelectorAll('.toast')].map(e => e.textContent).join(' | ');
+  closeModal(); await w(400);
+
+  // the phone uses SI now; wait for phone.sh to say it's done, and keep what this window saw meanwhile. phone-tour.js
+  // asks for pings to be turned off and on again, to see the phone hear it
+  const seen = new Set(), flipped = new Set();
+  const flip = () => { for (const k of ['§pingsoff', '§pingson']) if (toastHas(k) && !flipped.has(k)) { flipped.add(k); APP.phone.set({ pings: k === '§pingson' }) } };
   // phone.sh asks for a second code for the phone app's own code (phone/test/live_test.dart)
-  await until(() => { for (const s of S) seen.add(s.t); return toastHas('§pair2') || toastHas('§done') }, 15 * 60000);
+  await until(() => { flip(); for (const s of S) seen.add(s.t); return toastHas('§pair2') || toastHas('§done') }, 15 * 60000);
+  out.flipped = [...flipped];
   if (toastHas('§pair2')) {
     quiet(); go('settings'); await until(() => $('#phs [data-a=phpair]')); $('#phs [data-a=phpair]').click(); await until(() => $('#phf .qr img'));
     await APP.writeText(APP.home + '/.pairlink2', $('#phf [data-a=phcopy]').dataset.v);

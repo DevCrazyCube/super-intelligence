@@ -851,10 +851,10 @@ let PH=null;
 const phoneSets=()=>APP&&APP.phone&&APP.phone.pair?`<h3 class="sg">Phone</h3><div class="sets" id="phs">${phoneH()}</div>`:PHONE&&APP&&APP.shell?`<h3 class="sg">This phone</h3><div class="sets" id="phs">${phoneH()}</div>`:'';
 function phoneH(){const o=PH||{};
   if(PHONE)return `<div class="set"><div><b>Computer</b><small>${esc(APP.host)}. SI on your phone works through SSH over Tailscale.</small></div><button type="button" class="btn" data-a="phforget">Forget</button></div>
-<div class="set"><div><b>Pings</b><small>${o.topic?'With the ntfy app, this phone gets a ping when a session needs you. Only that something does, never what.':'Turn on pings in Settings on the computer, then subscribe here.'}</small></div>${o.topic?'<button type="button" class="btn" data-a="phsub">Subscribe in ntfy</button>':''}</div>`;
+<div class="set"><div><b>Pings</b><small>${!o.topic?'Turn on pings in Settings on the computer, and this phone shows them.':o.allowed==='no'?"Android isn't letting SI show notifications, so pings can't reach this phone.":o.allowed==='ask'?'Allow notifications, and this phone shows a ping when a session needs you.':'This phone shows a ping when a session needs you, even with SI closed. Only that something does, never what.'}</small></div>${o.topic&&o.allowed&&o.allowed!=='yes'?'<button type="button" class="btn" data-a="phallow">Allow</button>':''}</div>`;
   const ph=o.phones||[];
   return `<div class="set"><div><b>${ph.length?ph.length>1?'Your phones':'Your phone':'Pair a phone'}</b><small>${ph.length?ph.map(x=>`${esc(x.name)} <button type="button" class="lk" data-a="phrm" data-v="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">Remove</button>`).join(' · '):'Use SI from your phone: its sessions, chats and terminals, over Tailscale.'}</small></div><button type="button" class="btn" data-a="phpair">${ph.length?'Pair another':'Pair'}</button></div>
-<div class="set"><div><b>Pings</b><small>When a session needs you while you're away from this window, your phone gets a ping through ntfy.sh. It says only that something needs you.${o.topic?` In the ntfy app, subscribe to <span class="num">${esc(o.topic)}</span>, or tap Subscribe in SI on your phone.`:''}</small></div><span class="phrow">${o.topic?'<button type="button" class="lk" data-a="phtest">Test</button>':''}<button type="button" class="tg" data-a="phpings" aria-pressed="${!!o.pings}" aria-label="Pings"></button></span></div>
+<div class="set"><div><b>Pings</b><small>When a session needs you while you're away from this window, SI on your phone shows a ping, even when it's closed. It goes through ntfy.sh and says only that something needs you.${o.topic?` Another device can get them in the ntfy app, from <span class="num">${esc(o.topic)}</span>.`:''}</small></div><span class="phrow">${o.topic?'<button type="button" class="lk" data-a="phtest">Test</button>':''}<button type="button" class="tg" data-a="phpings" aria-pressed="${!!o.pings}" aria-label="Pings"></button></span></div>
 <div class="set"><div><b>Stay awake</b><small>While agents work and this computer is plugged in, it doesn't sleep, even with the lid closed, so your phone can reach it.</small></div><button type="button" class="tg" data-a="phawake" aria-pressed="${!!o.awake}" aria-label="Stay awake"></button></div>`}
 function phonePaint(){const b=$('#phs');if(b)b.innerHTML=phoneH()}
 async function phoneAct(a,v){const P=APP.phone;
@@ -862,12 +862,13 @@ async function phoneAct(a,v){const P=APP.phone;
   else if(a==='phrm'){const x=(PH?.phones||[]).find(p=>p.id===v);const o=await P.remove(v);if(o.error)return toast(o.error);PH={...PH,phones:o.phones};phonePaint();toast(`${x?x.name:'The phone'} can't reach SI any more`)}
   else if(a==='phtest'){const o=await P.test();toast(o.error||'Sent a test ping')}
   else if(a==='phpair')phonePair()
-  else if(a==='phsub'){if(PH?.topic)APP.shell.open(`ntfy://${(PH.server||'https://ntfy.sh').replace(/^https?:\/\//,'')}/${PH.topic}`)}
+  else if(a==='phallow')APP.phone.allow()
   else if(a==='phforget')APP.shell.forget()}
 async function phonePair(){const o=await APP.phone.pair();if(o.error){toast(o.error);return}
   openModal(`<form class="dlg glow" id="phf" aria-label="Pair a phone" tabindex="-1">${dhd('Pair a phone')}<div id="phb"><div class="qr">${o.qr?`<img src="${esc(o.qr)}" alt="Pairing code">`:`<p class="hint">Install qrencode to show the code here.</p>`}</div>
 <p class="phl">Open SI on your phone and scan this. It works once, for the next five minutes, and only over Tailscale.</p><p class="hint num">${esc(o.user)}@${esc(o.host)}${o.port!==22?` · port ${o.port}`:''}</p></div>
 <div class="dact"><button type="button" class="btn" data-a="phcopy" data-v="${esc(o.link)}">Copy link</button><button type="button" class="btn pri" data-a="close">Cancel</button></div></form>`)}
+APP&&APP.phone&&APP.phone.onPings&&APP.phone.onPings(o=>{PH={...PH,...o};phonePaint()});
 APP&&APP.phone&&APP.phone.onPaired&&APP.phone.onPaired(p=>{if(p.phones){PH={...PH,phones:p.phones}}const b=$('#phb');
   if(b){b.innerHTML=`<div class="empty"><b>${p.error?'Not paired':p.expired?'The code expired':`Paired with ${esc(p.name)}`}</b><p>${p.error?esc(p.error):p.expired?'Pair again to show a new one.':'Your phone can reach SI now. Pings and Stay awake are in Settings.'}</p></div>`;const c=$('#phf .dact');if(c)c.innerHTML='<button type="button" class="btn pri" data-a="close">Done</button>'}
   else if(p.name)toast(`Paired with ${p.name}`)});
@@ -951,7 +952,7 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'review':SS[v].tab=b.dataset.t||'changes';break;
   case 'rediff':loadDiff(s);break;
   case 'settings':openSettings();break;
-  case 'phpair':case 'phpings':case 'phawake':case 'phrm':case 'phtest':case 'phsub':case 'phforget':phoneAct(a,v);break;
+  case 'phpair':case 'phpings':case 'phawake':case 'phrm':case 'phtest':case 'phallow':case 'phforget':phoneAct(a,v);break;
   case 'key':termKey(s,v);break;
   case 'phcopy':navigator.clipboard.writeText(v).then(()=>toast('Copied the pairing link. It works once, for five minutes.'),()=>{});break;
   case 'resume':newSess(null,undefined,'','','resume');break;

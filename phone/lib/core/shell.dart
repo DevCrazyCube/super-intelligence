@@ -1,7 +1,9 @@
 // What the phone app does for SI's page: pairs, reaches the computer, and passes the page's /rpc lines to `si rpc`
 // there and back. It tells the page where things stand with {"$":"state"} messages, and the page asks it for what
-// only the app can do ({"$":"scan"}, "retry", "launch", "forget", "open"). scripts/shots/relay.js does the same with
-// OpenSSH, for testing in a desktop browser. Plain Dart, so tests run it.
+// only the app can do ({"$":"scan"}, "retry", "launch", "forget", "open", "allow"). It also learns from the computer
+// where pings come from, for Android to keep a line open to them, and tells the page whether Android lets SI show
+// them ({"$":"pings"}). scripts/shots/relay.js does the same with OpenSSH, for testing in a desktop browser. Plain
+// Dart, so tests run it.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -26,12 +28,22 @@ class Shell {
   final String deviceName;
   /// tests connect to 127.0.0.1 instead of the computer's Tailscale name, and as the user their SSH server runs as
   final String? address, user;
+  /// pings, which Android keeps (PingService): listen to the computer's ntfy topic, `<server>/<topic>`, or stop with null
+  final Future<void> Function(String? topic) listen;
+  /// whether Android lets SI show pings: 'yes', 'no', or 'ask' before it has asked. 'check' only says; 'auto' asks
+  /// once, the first time pings are on; 'allow' is the person tapping Allow, which asks again or opens Android's settings
+  final Future<String> Function(String mode) notices;
 
-  Shell({required this.store, required this.scan, required this.paste, required this.open, this.deviceName = 'Phone', this.address, this.user});
+  Shell({required this.store, required this.scan, required this.paste, required this.open, this.deviceName = 'Phone', this.address, this.user,
+      this.listen = _noListen, this.notices = _noNotices});
+
+  static Future<void> _noListen(String? topic) async {}
+  static Future<String> _noNotices(String mode) async => 'yes';
 
   Link? _link;
   final _pages = <_Page>{};
-  bool _paused = false;
+  bool _paused = false, _pingsOn = false;
+  String _allowed = 'yes';
   String? _pendingLink, _pendingPair;
 
   Future<(Computer, PhoneKey)?> _paired() async {
@@ -60,6 +72,28 @@ class Shell {
     _link = null;
     await store.delete('computer');
     await store.delete('key');
+    // its pings went with it
+    _pingsOn = false;
+    try { await listen(null); } catch (_) {}
+  }
+
+  static final _topic = RegExp(r'^[\w-]{1,64}$'), _server = RegExp(r'^https?://[^\s/?#]+(/[^\s?#]*)?$');
+
+  /// what the computer says about pings (phone:topic: asked when a page reaches it, and sent again when they're turned
+  /// on or off there). Android listens to the topic while they're on, and stops when they're off
+  Future<void> pings(Object? r) async {
+    if (r is! Map || r['error'] != null) return;
+    final t = r['topic'], s = r['server'];
+    final topic = r['pings'] == true && t is String && s is String && _topic.hasMatch(t) && _server.hasMatch(s) ? '$s/$t' : null;
+    _pingsOn = topic != null;
+    try { await listen(topic); } catch (_) {}
+    await notice(_pingsOn && !_paused ? 'auto' : 'check');
+  }
+
+  /// asks Android whether SI may show pings (see [notices]), and tells the pages, for Settings
+  Future<void> notice(String mode) async {
+    try { _allowed = await notices(mode); } catch (_) {}
+    for (final p in _pages.where((p) => !p.closed)) { p.pingState(); }
   }
 
   /// a page connected to /rpc
@@ -89,14 +123,16 @@ class Shell {
   /// the app went to the background: stop trying to reach the computer until it's back
   void pause() => _paused = true;
 
-  /// back in front: check the line, and reach the computer again if it dropped while the phone slept
+  /// back in front: check the line, and reach the computer again if it dropped while the phone slept. Ask again where
+  /// pings come from, and what Android allows now (SI's notification settings may be where the person just was)
   Future<void> resume() async {
     _paused = false;
     final l = _link;
     final ok = l != null && await l.alive();
     for (final p in _pages.where((p) => !p.closed)) {
-      if (!ok || !p.up) p.connect();
+      if (!ok || !p.up) { p.connect(); } else { p.askPings(); }
     }
+    await notice(_pingsOn ? 'auto' : 'check');
   }
 }
 
@@ -151,7 +187,12 @@ class _Page {
           up = true;
           _tries = 0;
           state('up', {'host': host});
+          send0(line);
+          pingState();
+          askPings();
+          return;
         }
+        if (_pings(line)) return;
         send0(line);
       });
       s.done.whenComplete(() {
@@ -183,6 +224,26 @@ class _Page {
   }
 
   void send0(String line) { if (!closed) ws.add(line); }
+
+  void pingState() => send({r'$': 'pings', 'a': {'allowed': shell._allowed}});
+
+  /// where pings come from: phone:topic, asked on this page's own line under an id the page never uses
+  void askPings() {
+    final s = _session;
+    if (up && s != null) s.stdin.add(utf8.encode('{"i":"si-pings","c":"phone:topic","a":[]}\n'));
+  }
+
+  // the answer to askPings, which the page doesn't see, and the computer saying pings were turned on or off, which
+  // it does
+  bool _pings(String line) {
+    final mine = line.startsWith('{"i":"si-pings"');
+    if (!mine && !line.startsWith('{"e":"phone:topic"')) return false;
+    try {
+      final o = jsonDecode(line) as Map<String, dynamic>;
+      shell.pings(mine ? o['r'] : (o['a'] as List).first);
+    } catch (_) {}
+    return mine;
+  }
 
   Future<void> _fromPage(dynamic data) async {
     if (data is! String) return;
@@ -217,7 +278,9 @@ class _Page {
           }
         case 'open':
           final url = a['url'];
-          if (url is String && RegExp(r'^(https?|ntfy)://').hasMatch(url)) shell.open(url);
+          if (url is String && RegExp(r'^https?://').hasMatch(url)) shell.open(url);
+        case 'allow':
+          await shell.notice('allow');
       }
       return;
     }

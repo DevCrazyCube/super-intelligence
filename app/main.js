@@ -1,5 +1,5 @@
 // SI main process: the window, the file system, git, tmux-backed terminals and agent transcripts.
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, screen, powerMonitor } = require('electron');
 const net = require('net');
 const path = require('path');
 const fs = require('fs');
@@ -34,7 +34,8 @@ async function uniq(dir, name) {
 }
 
 let win;
-const phones = require('./phones')({ HOME, STATE, run, win: () => win, sictl: path.join(__dirname, 'sictl.py') });
+// a ping goes to the phone even with SI's window in front, when the computer has been idle two minutes or is locked
+const phones = require('./phones')({ HOME, STATE, run, win: () => win, sictl: path.join(__dirname, 'sictl.py'), idle: () => powerMonitor.getSystemIdleState(120) });
 ipcMain.handle('phone:get', () => phones.state());
 ipcMain.handle('phone:set', (_e, o) => phones.set(o));
 ipcMain.handle('phone:pair', () => phones.start());

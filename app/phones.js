@@ -16,7 +16,7 @@ const PAIR_MS = 5 * 60 * 1000, TRIES = 5;
 const KEY = /^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-rsa) [A-Za-z0-9+/]+={0,3}$/;
 const TAG = 'si-phone:';
 
-module.exports = function phones({ HOME, STATE, run, win, sictl }) {
+module.exports = function phones({ HOME, STATE, run, win, sictl, idle = () => 'unknown' }) {
   const CONF = path.join(STATE, 'phone.json'), SSH = path.join(HOME, '.ssh'), AK = path.join(SSH, 'authorized_keys');
   const NTFY = (process.env.SI_NTFY || 'https://ntfy.sh').replace(/\/+$/, '');
   let conf = { pings: false, topic: null, awake: false };
@@ -101,11 +101,13 @@ module.exports = function phones({ HOME, STATE, run, win, sictl }) {
     return { link, qr: svg.code ? null : 'data:image/svg+xml;base64,' + Buffer.from(svg.out).toString('base64'), host: w.host, user: w.user, port: w.port, until: Date.now() + PAIR_MS };
   }
 
-  // pings: one generic line, so the phone's lock screen and ntfy.sh never see what an agent is doing
+  // pings: one generic line, so the phone's lock screen and ntfy.sh never see what an agent is doing. Not while you're
+  // at SI's window: it's in front and the computer isn't idle or locked (you may have walked away with it in front)
   const last = new Map();
+  const away = () => { try { return /^(idle|locked)$/.test(idle()) } catch { return false } };
   async function ping(id, force) {
     if (!conf.pings || !conf.topic) return { error: 'Pings are off.' };
-    const w = win(); if (!force && w && !w.isDestroyed() && w.isFocused()) return { ok: false };
+    const w = win(); if (!force && w && !w.isDestroyed() && w.isFocused() && !away()) return { ok: false };
     const k = String(id || ''), t = last.get(k) || 0; if (!force && Date.now() - t < 60000) return { ok: false }; last.set(k, Date.now());
     const safe = /^[\w-]{1,64}$/.test(k) ? k : 'main';
     try {
@@ -135,11 +137,15 @@ module.exports = function phones({ HOME, STATE, run, win, sictl }) {
 
   function state() { return list().then(phones => ({ pings: !!conf.pings, topic: conf.pings ? conf.topic : null, awake: !!conf.awake, awake_now: !!inhib, phones, server: NTFY })) }
   async function set(o) {
+    const had = conf.pings;
     if (o && typeof o.pings === 'boolean') { conf.pings = o.pings; if (o.pings && !conf.topic) conf.topic = 'si-' + crypto.randomBytes(15).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x') }
     if (o && typeof o.awake === 'boolean') { conf.awake = o.awake; if (!o.awake) hold(false) }
-    await save(); return state();
+    await save();
+    // phones looking in hear it at once (remote.js passes the window's events on), and start or stop listening
+    if (conf.pings !== had) tell('phone:topic', topic());
+    return state();
   }
-  // what a phone may know: where its pings come from, so it can subscribe to them
+  // what a phone may know: where its pings come from, so the app can listen to them
   const topic = () => ({ pings: !!conf.pings, topic: conf.pings ? conf.topic : null, server: NTFY });
 
   return { list, remove, start, stop, ping, work, state, set, topic, quit: () => { stop(); hold(false) } };

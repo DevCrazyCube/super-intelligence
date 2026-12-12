@@ -2,7 +2,9 @@
 /* A stand-in for the phone app's shell (phone/lib/shell.dart), for testing SI on a phone in a desktop browser. It does
    what the phone app does, with OpenSSH in place of dartssh2: serves the phone's page (phone/assets/ui), and relays the
    page's /rpc WebSocket to `si rpc` over SSH. Pairing reads the link the computer showed from a file instead of the
-   camera. Everything it keeps (the phone's key, the computer it's paired with) is in STATE.
+   camera. Everything it keeps (the phone's key, the computer it's paired with) is in STATE. Like the app, it asks the
+   computer where pings come from and writes that down (relay> pings <server>/<topic>, or off), and stands in for
+   Android: it says notifications aren't allowed until the page asks to allow them.
 
      UI=phone/assets/ui STATE=<dir> PAIR_LINK=<file> PORT=<port> TOKEN=<secret> node scripts/shots/relay.js
    Test overrides: SSH_HOST and SSH_USER replace the host and user in the pairing link. */
@@ -13,6 +15,7 @@ const PORT = +process.env.PORT || 8790, TOKEN = process.env.TOKEN || crypto.rand
 const PAIRF = path.join(STATE, 'pair.json'), KEY = path.join(STATE, 'id_ed25519'), KH = path.join(STATE, 'known_hosts');
 fs.mkdirSync(STATE, { recursive: true, mode: 0o700 });
 const log = (...a) => console.log('relay>', ...a);
+let allowed = false;
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.json': 'application/json' };
 const srv = http.createServer((req, res) => {
@@ -77,6 +80,14 @@ srv.on('upgrade', (req, sock) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname !== '/rpc' || u.searchParams.get('t') !== TOKEN || req.headers.origin !== `http://127.0.0.1:${PORT}`) { sock.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return }
   const c = ws(req, sock); let ch = null, up = false, retry = null, bye = false;
+  // the app's side of pings: Android hasn't allowed notifications, until Allow
+  const pingState = () => page({ $: 'pings', a: { allowed: allowed ? 'yes' : 'no' } });
+  // phone:topic's answer, asked under an id the page never uses, and the computer saying pings were turned on or off
+  const pings = l => {
+    const mine = l.startsWith('{"i":"si-pings"'); if (!mine && !l.startsWith('{"e":"phone:topic"')) return false;
+    try { const o = JSON.parse(l), r = mine ? o.r : o.a[0]; log('pings', r && r.pings && r.topic ? `${r.server}/${r.topic}` : 'off') } catch { }
+    return mine;
+  };
   // si rpc's first line: SI's hello, or that SI isn't running
   const isDown = l => { try { return JSON.parse(l).e === 'down' } catch { return false } };
   const page = o => { if (o.$ === 'state') console.log('relay> state', o.a.s); c.send(JSON.stringify(o)) };
@@ -86,7 +97,18 @@ srv.on('upgrade', (req, sock) => {
     page({ $: 'state', a: { s: 'connecting', host: p.host } });
     const x = ch = spawn('ssh', [...sshArgs(p), 'si', 'rpc'], { stdio: ['pipe', 'pipe', 'pipe'] }); let out = '', err = '', first = true, down = false;
     x.stdout.setEncoding('utf8'); x.stderr.setEncoding('utf8');
-    x.stdout.on('data', d => { out += d; let i; while ((i = out.indexOf('\n')) >= 0) { const l = out.slice(0, i); out = out.slice(i + 1); if (first) { first = false; if (isDown(l)) { down = true; page({ $: 'state', a: { s: 'down', host: p.host } }); continue } up = true; page({ $: 'state', a: { s: 'up', host: p.host } }) } c.send(l) } });
+    x.stdout.on('data', d => {
+      out += d; let i;
+      while ((i = out.indexOf('\n')) >= 0) {
+        const l = out.slice(0, i); out = out.slice(i + 1);
+        if (first) {
+          first = false; if (isDown(l)) { down = true; page({ $: 'state', a: { s: 'down', host: p.host } }); continue }
+          up = true; page({ $: 'state', a: { s: 'up', host: p.host } }); c.send(l); pingState();
+          x.stdin.write('{"i":"si-pings","c":"phone:topic","a":[]}\n'); continue;
+        }
+        if (!pings(l)) c.send(l);
+      }
+    });
     x.stderr.on('data', d => { err += d });
     x.on('exit', code => {
       if (ch !== x || bye) return; ch = null;
@@ -108,6 +130,7 @@ srv.on('upgrade', (req, sock) => {
         const x = spawn('ssh', [...sshArgs(p), 'si', 'launch']); let o = ''; x.stdout.on('data', d => o += d);
         x.on('exit', () => { let r = {}; try { r = JSON.parse(o) } catch { } if (r.running) link(); else page({ $: 'state', a: { s: 'error', host: p.host, why: r.error || "SI didn't open." } }) });
       } else if (m.$ === 'open') log('open', m.a && m.a.url);
+      else if (m.$ === 'allow') { log('allow'); allowed = true; pingState() }
       return;
     }
     if (ch && up) ch.stdin.write(t + '\n');

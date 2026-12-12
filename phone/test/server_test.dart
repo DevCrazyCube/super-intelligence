@@ -101,11 +101,57 @@ void main() {
     bad.deepLink('../x');
     ws3.add(jsonEncode({r'$': 'open', 'a': {'url': 'javascript:alert(1)'}}));
     ws3.add(jsonEncode({r'$': 'open', 'a': {'url': 'ntfy://ntfy.sh/si-abc'}}));
+    ws3.add(jsonEncode({r'$': 'open', 'a': {'url': 'https://claude.ai/artifact/x'}}));
     await Future.delayed(const Duration(milliseconds: 200));
-    expect(opened, ['ntfy://ntfy.sh/si-abc']);
+    expect(opened, ['https://claude.ai/artifact/x']);
     await ws.close();
     await ws3.close();
     await s2.stop();
     await s3.stop();
+  });
+
+  test('pings: Android listens to the topic the computer gives while they are on, and asks once to show them', () async {
+    final topics = <String?>[], modes = <String>[];
+    final shell = Shell(store: MemStore(), scan: () async => null, paste: () async => null, open: (_) {},
+        listen: (t) async => topics.add(t), notices: (m) async { modes.add(m); return m == 'check' ? 'ask' : 'no'; });
+    final s = LocalServer(asset: (_) async => null, onSocket: shell.attach);
+    await s.start();
+    final ws = await WebSocket.connect('ws://127.0.0.1:${s.port}/rpc?t=${s.token}', headers: {'origin': s.origin});
+    final msgs = ws.map((m) => jsonDecode(m as String) as Map<String, dynamic>).asBroadcastStream();
+    expect((await msgs.first)['a'], {'s': 'unpaired'});
+    // on: Android listens, asks whether it may show them, and the page's Settings hear what it said
+    final told = msgs.firstWhere((m) => m[r'$'] == 'pings');
+    await shell.pings({'pings': true, 'topic': 'si-abcDEF123_-', 'server': 'https://ntfy.sh'});
+    expect(topics, ['https://ntfy.sh/si-abcDEF123_-']);
+    expect(modes, ['auto']);
+    expect(await told, {r'$': 'pings', 'a': {'allowed': 'no'}});
+    // off on the computer, and answers that aren't a topic: nothing to listen to
+    await shell.pings({'pings': false, 'topic': null, 'server': 'https://ntfy.sh'});
+    await shell.pings({'pings': true, 'topic': '../x', 'server': 'https://ntfy.sh'});
+    await shell.pings({'pings': true, 'topic': 'si-x', 'server': 'javascript:alert(1)'});
+    await shell.pings({'pings': true, 'topic': 'si-x', 'server': 'https://ntfy.sh/a b'});
+    expect(topics, ['https://ntfy.sh/si-abcDEF123_-', null, null, null, null]);
+    expect(modes.skip(1), everyElement('check'));
+    // an older SI that doesn't know the call, and junk: no change
+    await shell.pings({'error': "SI on the computer doesn't know phone:topic. Update it."});
+    await shell.pings('junk');
+    expect(topics.length, 5);
+    // with the app in the background it listens, but leaves Android's question for later
+    shell.pause();
+    await shell.pings({'pings': true, 'topic': 'si-x', 'server': 'http://127.0.0.1:8080'});
+    expect(topics.last, 'http://127.0.0.1:8080/si-x');
+    expect(modes.last, 'check');
+    // back in front: now it asks
+    await shell.resume();
+    expect(modes.last, 'auto');
+    // Allow, in the page's Settings
+    ws.add(jsonEncode({r'$': 'allow'}));
+    await Future.delayed(const Duration(milliseconds: 200));
+    expect(modes.last, 'allow');
+    // forgetting the computer stops them
+    await shell.forget();
+    expect(topics.last, isNull);
+    await ws.close();
+    await s.stop();
   });
 }

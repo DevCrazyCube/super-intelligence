@@ -1,7 +1,8 @@
 // SI on your phone: a thin shell around SI's own page. The page (assets/ui, built by scripts/build.py phone) is the
 // desktop's, in a WebView; this app serves it on the phone, and passes its calls over SSH to SI on the computer
 // (lib/core). Only what a page can't do lives here: the camera for pairing, the key in the Android keystore, the back
-// button, links from pings, and reaching the computer again when the phone wakes.
+// button, pings (Android keeps a line open to them: PingService.kt) and the links in them, and reaching the computer
+// again when the phone wakes.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -72,6 +73,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       paste: () async => (await Clipboard.getData(Clipboard.kTextPlain))?.text,
       open: (url) => _android.invokeMethod('open', url),
       deviceName: (model == null || model.isEmpty) ? 'Phone' : model,
+      listen: (topic) => _android.invokeMethod('pings', topic),
+      notices: (mode) async => await _android.invokeMethod<String>('notices', mode) ?? 'yes',
     );
     server = LocalServer(
       asset: (path) async {
@@ -90,7 +93,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await c.setNavigationDelegate(NavigationDelegate(onNavigationRequest: (r) {
       if (r.url.startsWith('${server.origin}/')) return NavigationDecision.navigate;
       // a link out of SI: the phone's browser, or the app it belongs to
-      if (RegExp(r'^(https?|ntfy)://').hasMatch(r.url)) _android.invokeMethod('open', r.url);
+      if (RegExp(r'^https?://').hasMatch(r.url)) _android.invokeMethod('open', r.url);
       return NavigationDecision.prevent;
     }));
     final p = c.platform;

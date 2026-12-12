@@ -1,18 +1,35 @@
 package io.github.devcrazycube.si_phone
 
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 // What SI on the phone needs from Android itself: links from pings (si://session/<id>), opening links in other apps,
-// going to the background on Back, the phone's name for pairing, and the left edge for opening SI's sidebar.
+// going to the background on Back, the phone's name for pairing, the left edge for opening SI's sidebar, and pings:
+// the topic they come from (PingService) and whether Android lets SI show them.
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
+    private var asking: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        PingService.channels(this)
+    }
+
+    // pings that were on when SI last ran: waiting for them again, if Android stopped that (after boot it's PingsStart)
+    override fun onResume() {
+        super.onResume()
+        PingService.sync(this)
+    }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -31,10 +48,68 @@ class MainActivity : FlutterActivity() {
                             result.success(false)
                         }
                     }
+                    // <server>/<topic> while pings are on, null when they're off or the phone forgot the computer
+                    "pings" -> { PingService.set(this, call.arguments as? String); result.success(true) }
+                    "notices" -> notices(call.arguments as? String ?: "check", result)
                     else -> result.notImplemented()
                 }
             }
         }
+    }
+
+    // Whether Android lets SI show pings: "yes", "no", or "ask" before SI has asked (Android 13 and later). "check"
+    // only says; "auto" asks once, the first time pings are on; "allow" is the person tapping Allow in SI's Settings:
+    // Android's question again if it still asks, or else its notification settings for SI.
+    private fun notices(mode: String, result: MethodChannel.Result) {
+        val now = noticeState()
+        if (now == "yes" || mode == "check") return result.success(now)
+        val p = PingService.prefs(this)
+        val asked = p.getBoolean("asked", false)
+        val canAsk = Build.VERSION.SDK_INT >= 33 && checkSelfPermission(NOTIFY) != PackageManager.PERMISSION_GRANTED &&
+            (!asked || shouldShowRequestPermissionRationale(NOTIFY))
+        if (mode == "auto" && asked) return result.success(now)
+        if (canAsk && asking == null) {
+            p.edit().putBoolean("asked", true).apply()
+            asking = result
+            requestPermissions(arrayOf(NOTIFY), ASK)
+            return
+        }
+        if (mode == "allow") noticeSettings()
+        result.success(now)
+    }
+
+    private fun noticeState(): String {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(NOTIFY) != PackageManager.PERMISSION_GRANTED)
+            return if (PingService.prefs(this).getBoolean("asked", false)) "no" else "ask"
+        val nm = getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return "no"
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(PingService.NEEDS)?.importance == NotificationManager.IMPORTANCE_NONE) return "no"
+        return "yes"
+    }
+
+    // SI's notifications in Android's settings, or only "Needs you" when that's the one turned off
+    private fun noticeSettings() {
+        val nm = getSystemService(NotificationManager::class.java)
+        val i = when {
+            Build.VERSION.SDK_INT >= 26 && nm.areNotificationsEnabled() -> Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, PingService.NEEDS)
+            Build.VERSION.SDK_INT >= 26 -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        }
+        try { startActivity(i) } catch (_: ActivityNotFoundException) { }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != ASK) return
+        asking?.success(noticeState())
+        asking = null
+    }
+
+    override fun onDestroy() {
+        asking?.success(noticeState())
+        asking = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -52,5 +127,10 @@ class MainActivity : FlutterActivity() {
         val h = (200 * d).toInt()
         val top = (v.height - h) / 2
         v.systemGestureExclusionRects = listOf(Rect(0, top, (32 * d).toInt(), top + h))
+    }
+
+    private companion object {
+        const val NOTIFY = "android.permission.POST_NOTIFICATIONS"
+        const val ASK = 7
     }
 }

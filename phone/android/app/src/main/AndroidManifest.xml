@@ -2,6 +2,13 @@
     <!-- SSH to the computer over Tailscale, and SI's page served to the WebView on 127.0.0.1 -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- pings: a foreground service keeps a line open to the computer's ntfy topic (PingService), from the phone's
+         start too, notices when the network changes, and shows each ping as a notification -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="SI"
@@ -38,6 +45,18 @@
                 <data android:scheme="si" android:host="pair"/>
             </intent-filter>
         </activity>
+        <service
+            android:name=".PingService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging"/>
+        <receiver
+            android:name=".PingsStart"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
@@ -47,14 +66,10 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
-        <!-- links out of SI: the browser, and ntfy for subscribing to pings -->
+        <!-- links out of SI, to the browser -->
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW"/>
-            <data android:scheme="ntfy"/>
         </intent>
     </queries>
 </manifest>

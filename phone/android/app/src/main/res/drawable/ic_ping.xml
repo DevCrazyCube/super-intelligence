@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SI's mark in one colour, for the status bar and its notifications: the orb and its ring -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,6.5a5.5,5.5 0,1 1,0 11a5.5,5.5 0,1 1,0 -11z"/>
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:rotation="-16">
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.5"
+            android:pathData="M1.5,12a10.5,3.4 0,1 0,21 0a10.5,3.4 0,1 0,-21 0z"/>
+    </group>
+</vector>

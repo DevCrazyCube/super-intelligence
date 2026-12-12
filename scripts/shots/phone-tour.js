@@ -112,13 +112,26 @@ async function cdp(url) {
   check('a session started on the phone runs on the computer', sid && await (async () => { for (let i = 0; i < 40; i++) { await w(250); if (/si-/.test(tmux('ls'))) { if ((JSON.parse(si('status', '--json')).sessions || []).some(s => s.id === sid)) return true } } return false })(), { sid });
   await ev(`go('home')`); await w(600);
 
-  // settings on the phone, a page like the others: where its pings come from. Every row fits the width, a choice
-  // fills it under its row, and nothing runs off the side
-  await ev(`location.hash='settings'`); await until(`!!document.querySelector('#phs [data-a=phsub]')`, 6000);
-  await ev(`document.querySelector('#phs').scrollIntoView({block:'end'})`); await w(700); await shot('phone-5-settings');
+  // pings: the app asked SI where they come from when it reached it (relay.js writes down what the app tells Android)
+  const rl = () => fs.readFileSync(W + '/relay.log', 'utf8');
+  const lastPing = () => (rl().match(/relay> pings \S+/g) || []).pop() || '';
+  const soon = async (ok, ms = 15000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await w(200)) if (ok()) return true; return ok() };
+  check('the phone learned where its pings come from', /^relay> pings http:\/\/127\.0\.0\.1:\d+\/si-test-topic$/.test(lastPing()), lastPing());
+  // turned off and on again on the computer (phone-desk.js), while the phone looks in: it hears both at once
+  si('notify', '§pingsoff');
+  check('pings turned off on the computer: the phone stops listening', await soon(() => lastPing() === 'relay> pings off'), lastPing());
+  si('notify', '§pingson');
+  check('and on again: it listens again', await soon(() => /si-test-topic$/.test(lastPing())), lastPing());
+  // Settings on the phone: Android hasn't let SI show notifications yet (relay.js stands in for it); Allow asks it
+  await ev(`openSettings()`); await until(`!!document.querySelector('#phs [data-a=phallow]')`, 6000);
+  check("the phone's Settings say Android isn't letting SI show pings, with Allow", /isn't letting SI show notifications/.test(await ev(`document.querySelector('#phs').textContent`)));
+  await ev(`document.querySelector('#phs [data-a=phallow]').click()`);
+  check('Allow asks Android, and once it allows, Settings say this phone shows pings', await until(`/shows a ping when a session needs you, even with SI closed/.test(document.querySelector('#phs').textContent) && !document.querySelector('#phs [data-a=phallow]')`, 6000) && /relay> allow/.test(rl()));
+  check('nothing tells the phone to install ntfy', !/ntfy/i.test(await ev(`document.querySelector('#phs').textContent`)));
+  // Settings is a page like the others: every row fits the width, a choice fills it under its row, nothing runs off
   const sl = await ev(`(()=>{const m=document.querySelector('#main'),rows=[...m.querySelectorAll('.set')].filter(r=>r.offsetParent),segs=[...m.querySelectorAll('.set>.seg')];return {rows:rows.length,fit:rows.every(r=>{const b=r.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth}),wide:m.scrollWidth<=m.clientWidth,segs:segs.length,full:segs.every(s=>Math.abs(s.offsetWidth-s.parentElement.offsetWidth)<1),under:segs.every(s=>s.getBoundingClientRect().top>=s.previousElementSibling.getBoundingClientRect().bottom)}})()`);
   check('Settings fits the phone, each choice under its row and the full width', sl.rows >= 4 && sl.fit && sl.wide && sl.segs >= 2 && sl.full && sl.under, sl);
-  await ev(`document.querySelector('#phs [data-a=phsub]').click()`); await w(300);
+  await ev(`document.querySelector('#phs').scrollIntoView({block:'end'})`); await w(700); await shot('phone-5-settings');
   await ev(`location.hash='home'`); await w(300);
 
   // the views at a small and a large phone's width: Home with SI's conversation behind it (all four links), SI's

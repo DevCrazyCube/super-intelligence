@@ -32,7 +32,7 @@
 | `app/pages.js` | Finds the pages an agent opens in its transcript and on its screen (no Electron, so it's tested in plain Node) |
 | `app/remote.js` | The phone's way in: `si rpc` joins the app on its control socket and makes the window's calls, served by the same handlers |
 | `app/phones.js` | Pairing a phone, pings to it through ntfy.sh, and keeping the computer awake while agents work |
-| `phone/` | The Android app (Flutter): SI's own page in a WebView, reaching the computer over SSH; see `phone/README.md` |
+| `phone/` | The Android app (Flutter): SI's own page in a WebView, reaching the computer over SSH, and pings, which it shows itself; see `phone/README.md` |
 | `app/ui/`, `app/starter/` | Made from `ui/` and `starter/` by `scripts/build.py`; not in the repository, don't edit them |
 | `packaging/` | The launcher, desktop entry, icon and the Arch `PKGBUILD` |
 | `scripts/build.py` | Copies `ui/` into `app/ui/` and `starter/` into `app/starter/` for the app, and `ui/` into `phone/assets/ui/` for the phone (`build.py phone`) |
@@ -210,6 +210,25 @@ for tools in, so it describes the made-up computer, not yours.
 In a test run (`SI_SHOT`) SI schedules only through `SI_SYSTEMCTL` into `SI_UNIT_DIR`, keeps notifications in
 `SI_NOTIFY_LOG` instead of showing them, and opens no browser; `take.sh` sets all three. `SI_RUN_SETTLE` and
 `SI_RUN_WAIT` shorten how long `si run` waits for a briefing, and `SI_NOW` sets the time it thinks it is.
+
+```sh
+node scripts/shots/phones_unit.mjs                # pings on the computer: app/phones.js, no Electron
+sh scripts/shots/pings_unit.sh                    # pings on the phone: Pings.kt on a plain JVM
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/phone.sh   # with FLUTTER set, the phone app's own code too
+```
+
+Pings go through ntfy.sh, so their checks never reach it. `phones_unit.mjs` points `app/phones.js` at a stand-in on
+127.0.0.1 (`SI_NTFY`) and checks when a ping goes (pings on; the window not in front, or the computer idle two minutes
+or locked; once a minute a session), what it sends (the generic line, `si://session/<id>`), Test, the errors, and that
+phones hear pings turned on and off. `pings_unit.sh` compiles the phone app's reader for ntfy's JSON stream
+(`phone/android/.../Pings.kt`, plain Kotlin with no Android in it) together with `pings_check.kt`, using the Kotlin
+compiler Gradle fetched for the phone's build, so it needs no download; it checks the JSON, which lines become pings,
+and the stream against a stand-in in the same JVM: keepalives, a dropped line and `?since=` after it, pings repeated,
+waits that grow and start over, a network change, and no network. `phone.sh` (see
+[phone/README.md](../phone/README.md#testing)) checks the rest without a phone: the app learning the topic from SI over
+SSH, hearing pings turned off and on at once, Allow in the phone's Settings, and Test on the computer reaching the
+stand-in. What only a phone can show (the foreground service, the notification, a tap on it, after a restart) has
+its steps in [phone/README.md](../phone/README.md#pings).
 
 ```sh
 node scripts/shots/pages_unit.mjs                 # pages.js, no Electron

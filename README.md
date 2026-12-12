@@ -332,8 +332,9 @@ read the notes for the project they're in.
 An Android app shows SI as it is on the computer: every session, chat, question and terminal, and SI itself, with
 the sidebar as a drawer and a row of terminal keys. Nothing runs on the phone; it reaches the computer over SSH
 through Tailscale. Pair it in Settings → Phone by scanning the code SI shows; the phone's key can open SI and nothing
-else. Two options there are off until you turn them on: a ping to the phone when a session needs you (through
-ntfy.sh, saying only that something does), and keeping the computer awake while agents work and it's plugged in.
+else. Two options there are off until you turn them on: a ping to the phone when a session needs you, which the app
+shows itself, even when it's closed (it goes through ntfy.sh and says only that something does), and keeping the
+computer awake while agents work and it's plugged in.
 To install it, see [On your phone](#on-your-phone); how it works, and how to build it: [phone/README.md](phone/README.md).
 
 <img src="docs/edge.svg" alt="" width="100%">
@@ -395,7 +396,8 @@ The Android app is in the same release:
 Open that link on the phone, allow your browser to install apps when Android asks, and install it. It needs
 Android 7.0 or later on a 64-bit ARM phone; on the computer, SI 0.4.0 or later, an SSH server (`sudo systemctl enable --now
 sshd`) and [Tailscale](https://tailscale.com) on both. Then pair them: on the computer, Settings → Phone → Pair, and
-scan the code SI shows with the phone. A newer APK installs over the old one and keeps the pairing.
+scan the code SI shows with the phone. A newer APK installs over the old one and keeps the pairing. Pings need no
+other app: turn them on in Settings → Phone on the computer, and allow notifications when SI on the phone asks.
 
 ## Use
 
@@ -498,8 +500,8 @@ flowchart LR
 
 - SI makes no network requests of its own, with three exceptions: adding a skill from a GitHub link runs a shallow
   `git clone` of it, with the credentials git already has; adding or changing an API key asks that provider for its
-  list of models, with the key; and phone pings, if you turn them on, go to ntfy.sh. Looking for model servers on this
-  computer only asks `localhost`.
+  list of models, with the key; and phone pings, if you turn them on, go through ntfy.sh (the computer posts them, the
+  phone app reads them there). Looking for model servers on this computer only asks `localhost`.
 - The agents do what they always do: Claude Code, Codex and Gemini talk to their own services, or to the AI you
   started them on, and to the connectors you add.
 - Where SI keeps things:
