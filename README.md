@@ -358,8 +358,8 @@ terminal, with their normal permission prompts. An agent SI can't find is left o
 Download the package from the [latest release](https://github.com/DevCrazyCube/super-intelligence/releases/latest) and install it:
 
 ```sh
-curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.4.0/si-0.4.0-1-any.pkg.tar.zst
-sudo pacman -U si-0.4.0-1-any.pkg.tar.zst
+curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.4.1/si-0.4.1-1-any.pkg.tar.zst
+sudo pacman -U si-0.4.1-1-any.pkg.tar.zst
 ```
 
 pacman installs what SI depends on (`electron42` and `tmux` come from Arch's own repositories) and then SI itself:
@@ -369,7 +369,7 @@ To build the package yourself instead, the release has its `PKGBUILD`, which bui
 
 ```sh
 mkdir si && cd si
-curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.4.0/PKGBUILD
+curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.4.1/PKGBUILD
 makepkg -si
 ```
 
@@ -392,9 +392,9 @@ everything except the glass and SI on the desktop is plain Electron and tmux.
 ### On your phone
 
 The Android app is in the same release:
-[si-phone-0.1.3-arm64.apk](https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.4.0/si-phone-0.1.3-arm64.apk).
+[si-phone-0.1.4-arm64.apk](https://github.com/DevCrazyCube/super-intelligence/releases/download/v0.4.1/si-phone-0.1.4-arm64.apk).
 Open that link on the phone, allow your browser to install apps when Android asks, and install it. It needs
-Android 7.0 or later on a 64-bit ARM phone; on the computer, SI 0.4.0 or later, an SSH server (`sudo systemctl enable --now
+Android 7.0 or later on a 64-bit ARM phone; on the computer, SI 0.4.1 or later, an SSH server (`sudo systemctl enable --now
 sshd`) and [Tailscale](https://tailscale.com) on both. Then pair them: on the computer, Settings → Phone → Pair, and
 scan the code SI shows with the phone. A newer APK installs over the old one and keeps the pairing. Pings need no
 other app: turn them on in Settings → Phone on the computer, and allow notifications when SI on the phone asks.
@@ -572,5 +572,5 @@ them are stand-ins that never call a real model, SI's answer in the SI tab is sc
 
 [MIT](LICENSE). The bundled fonts and libraries keep their own licenses, next to them in `ui/vendor/`.
 
-<sub>Pictures made 2026-12-11 from SI 0.4.0; the phone and the two recordings 2026-12-10 from SI 0.2.0. Claude Code is a product of Anthropic, Codex of OpenAI and Gemini CLI
+<sub>Pictures made 2026-12-11 from SI 0.4.0 and Settings 2026-12-12 from SI 0.4.1; the phone and the two recordings 2026-12-10 from SI 0.2.0. Claude Code is a product of Anthropic, Codex of OpenAI and Gemini CLI
 of Google; SI is not made by or affiliated with any of them.</sub>
