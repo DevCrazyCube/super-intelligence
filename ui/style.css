@@ -368,6 +368,7 @@ p code,li code,.ma code,.mu code,.done code,.tile code,.hint code{font-size:.88e
 .wu{flex:1;min-width:0;height:30px;border:0;outline:0;background:transparent;color:var(--ink);font:500 13.5px var(--mono);padding:0 6px;text-overflow:ellipsis}
 .wu::placeholder{color:var(--ink3);font-family:var(--sans);font-size:14px}
 .wbar>.wurl:first-child{margin-left:0}.wbar>.wurl:last-child{margin-right:0}
+.wnote{margin:8px 16px 0}
 .wv{flex:1;min-height:0;margin:8px 16px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surf)}
 .wempty{flex:1;display:grid;place-items:center;padding:24px;color:var(--ink3);text-align:center}
 .wempty p{margin:0}

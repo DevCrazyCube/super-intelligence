@@ -243,6 +243,10 @@ nothing of SI's (`app/browser.js`):
   nothing. The user agent leaves out SI and Electron.
 - The page is hidden whenever something of SI's would be over it (a dialog, a menu, the drawer, a drag), so it never
   covers SI's controls.
+- Google refuses to sign anyone in inside an app's browser, and SI doesn't try to pass for a browser it isn't: on
+  `accounts.google.com` the tab says so, suggests the site's email sign-in (on Claude, the emailed link opened on a phone
+  gives a code to type in SI), and opens the site that sent you there in your own browser. In test runs a stand-in
+  answers for Google's sign-in, so the checks never reach Google.
 
 SI's own window, in turn, only ever shows SI's page: a link to anything else opens in your browser.
 

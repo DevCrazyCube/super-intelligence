@@ -147,6 +147,21 @@
   const saved = JSON.parse((await APP.readText(APP.home + '/.agents/si/sessions.json', 1 << 20)).text || '[]').find(o => o.id === 'rorb1');
   ok('remembered', saved?.web?.k === 'file' && /preview\.html$/.test(saved.web.u), saved?.web);
 
+  // Google's sign-in (a stand-in answers for it, app/browser.js): the tab says Google won't sign in here, and offers
+  // the site that sent you there in your own browser
+  const site = base + '/dev/';
+  webGo(s, { u: site, t: '', k: 'nav' }); await until(() => s.wst?.url === site && loaded('orbit'), 8000); await w(500);
+  const y0 = placed()[0]?.y || 0;
+  webGo(s, { u: 'https://accounts.google.com/v3/signin/identifier?continue=' + encodeURIComponent(site), t: '', k: 'nav' });
+  await until(() => !!pq(s, '.wnote') && loaded(), 8000); await w(600);
+  const gb = pq(s, '.wnote [data-a=wext]');
+  ok('google-note', s.wst?.google === site && /doesn’t allow signing in inside apps/.test(pq(s, '.wnote')?.textContent || '') && gb?.dataset.v === site && placed().length === 1 && placed()[0].y > y0 + 20, [s.wst, placed(), y0]);
+  ok('google-open', (await APP.web.external(s.id, gb?.dataset.v)).test === true);
+  for (const theme of ['dark', 'light']) { PREF.theme = theme; applyLook(); await shot(`browser-google-${theme}`, 900) }
+  PREF.theme = 'dark'; applyLook();
+  webGo(s, { u: site, t: '', k: 'nav' }); await until(() => !pq(s, '.wnote') && loaded('orbit'), 8000); await w(500);
+  ok('google-note-goes', !pq(s, '.wnote') && Math.abs((placed()[0]?.y || 0) - y0) < 2, [placed(), y0]);
+
   // the last picture: back on the artifact
   webGo(s, [...s.msgs].reverse().find(m => m.r === 'w' && m.k === 'artifact')); await until(() => loaded('Settings preview'), 8000); await w(800);
   return JSON.stringify(out);

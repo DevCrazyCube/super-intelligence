@@ -11,8 +11,11 @@
 // - every permission request (camera, microphone, notifications, location, clipboard, MIDI, USB, HID, serial…) is
 //   refused, and so is every download
 // - no devtools, and the window's own shortcuts (reload, devtools) can't be reached from the page
+//
+// Google refuses to sign anyone in inside an app's browser, whatever it calls itself, so on its sign-in pages the
+// tab says so and offers the site in the computer's own browser. SI doesn't try to pass for a browser it isn't.
 'use strict';
-const { WebContentsView, BrowserWindow, session, shell, nativeImage } = require('electron');
+const { WebContentsView, BrowserWindow, session, shell, nativeImage, net } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { fileURLToPath } = require('url');
@@ -32,6 +35,8 @@ const WP = {
 function inside(f, root) {
   try { const rf = fs.realpathSync(f), rr = fs.realpathSync(root); return rf === rr || rf.startsWith(rr.endsWith(path.sep) ? rr : rr + path.sep) } catch { return false }
 }
+// Google's sign-in, which turns away embedded browsers
+function google(raw) { try { const u = new URL(String(raw)); return u.protocol === 'https:' && u.hostname === 'accounts.google.com' } catch { return false } }
 // the address as the view may load it, or null
 function allow(raw, root, top = true) {
   let u; try { u = new URL(String(raw)) } catch { return null }
@@ -61,6 +66,10 @@ module.exports = function browser({ win, test, zoom, log }) {
     ses.on('select-usb-device', (e, _d, cb) => { e.preventDefault(); cb() });
     ses.on('will-download', (e, item, wc) => { e.preventDefault(); const x = byWc(wc); if (x) tell(x.id, { download: String(item.getFilename() || '').slice(0, 120) }) });
     ses.setSpellCheckerEnabled(false);
+    // the test pictures never reach Google: a stand-in answers for its sign-in
+    if (test) ses.protocol.handle('https', req => google(req.url)
+      ? new Response('<!doctype html><title>Sign in - Google Accounts</title><body style="font:500 16px sans-serif;padding:40px"><h1>Sign in</h1><p>Use your Google Account</p>', { headers: { 'content-type': 'text/html' } })
+      : net.fetch(req, { bypassCustomProtocolHandlers: true }));
     // a plain Chrome to the sites it visits, without SI's and Electron's names in the user agent
     ses.setUserAgent(ses.getUserAgent().replace(/\s(SI|si|Electron)\/\S+/g, ''));
     // a local page reaches only into its own session's folder
@@ -105,7 +114,13 @@ module.exports = function browser({ win, test, zoom, log }) {
       else if (i.alt && k === 'arrowright') { e.preventDefault(); if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward() }
       else if (k === 'f12' || (c && i.shift && /^[ijc]$/.test(k))) e.preventDefault();
     });
-    const st = nav => { if (!wc.isDestroyed()) tell(id, { url: wc.getURL(), title: wc.getTitle(), back: wc.navigationHistory.canGoBack(), fwd: wc.navigationHistory.canGoForward(), loading: wc.isLoading(), nav }) };
+    // on Google's sign-in, the site that sent the page there: that's what opens in the computer's browser
+    const st = nav => {
+      if (wc.isDestroyed()) return;
+      const url = wc.getURL(), g = google(url);
+      if (!g && /^https?:/i.test(url)) x.site = url;
+      tell(id, { url, title: wc.getTitle(), back: wc.navigationHistory.canGoBack(), fwd: wc.navigationHistory.canGoForward(), loading: wc.isLoading(), nav, google: g ? x.site || url : '' });
+    };
     for (const ev of ['page-title-updated', 'did-start-loading', 'did-stop-loading']) wc.on(ev, () => st(false));
     // a navigation that committed: the page is there (a failed load doesn't commit)
     wc.on('did-navigate', () => st(true)); wc.on('did-navigate-in-page', (_e, _u, main) => st(!!main));
@@ -156,7 +171,7 @@ module.exports = function browser({ win, test, zoom, log }) {
       const x = V.get(id) || make(id); x.root = root;
       const u = allow(url, root);
       if (!u) return { error: /^file:/i.test(String(url)) ? 'Only HTML files in this session’s folder open here.' : 'Only web pages open here.' };
-      x.url = u;
+      x.url = u; if (!google(u)) x.site = u;
       if (again || x.wc.getURL() !== u) x.wc.loadURL(u).catch(() => { });
       return { ok: true, url: u };
     },
@@ -200,3 +215,4 @@ module.exports = function browser({ win, test, zoom, log }) {
   return api;
 };
 module.exports.allow = allow;
+module.exports.google = google;

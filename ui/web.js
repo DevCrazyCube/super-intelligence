@@ -18,7 +18,12 @@ const webPage=p=>p&&typeof p.u==='string'?{u:p.u,t:String(p.t||''),k:WEBK[p.k]?p
 /* the tab */
 function webHTML(s){const p=s.web||s.wnext;
   if(PHONE)return `<div class="wph"><div class="empty">${p?`<b>${esc(p.t||webHost(p.u))}</b><p class="wpu mono">${esc(webHost(p.u))}</p>${webRemote(p)?`<button class="btn pri" data-a="wopen">Open</button>`:'<p>This page is on the computer. Open it in SI there.</p>'}`:'<p>Pages this session opens show up here.</p>'}</div></div>`;
-  return `<div class="web">${webBar(s)}${webBody(s)}</div>`}
+  return `<div class="web">${webBar(s)}${webG(s)}${webBody(s)}</div>`}
+// on Google's sign-in: Google refuses apps' browsers, so say how else to get in. Claude's email sign-in works here
+const webGs=s=>!s.werr&&s.wst&&typeof s.wst.google==='string'?s.wst.google:'';
+function webG(s){const g=webGs(s);if(!g)return '';let h='';try{h=new URL(g).hostname}catch{}
+  const say=/(^|\.)claude\.ai$/.test(h)?'Google doesn’t allow signing in inside apps. On Claude, choose Continue with email, open the link it sends on your phone, and type the code it shows here.':'Google doesn’t allow signing in inside apps. Sign in with email if the site offers it, or open the site in your browser.';
+  return `<div class="callout wnote" data-g="${esc(g)}"><span>${say}</span><button type="button" class="btn sm" data-a="wext" data-v="${esc(g)}">Open in browser</button></div>`}
 function webBar(s){const w=s.wst||{},p=s.web,ld=p&&w.loading;
   const nav=p?`<button type="button" class="ib" data-a="wnav" data-v="back" aria-label="Back"${w.back?'':' disabled'}>${ic('back')}</button><button type="button" class="ib" data-a="wnav" data-v="forward" aria-label="Forward"${w.fwd?'':' disabled'}>${ic('fwd')}</button><button type="button" class="ib" data-a="wnav" data-v="${ld?'stop':'reload'}" aria-label="${ld?'Stop':'Reload'}">${ic(ld?'x':'reload')}</button>`:'';
   return `<form class="wbar" data-s="${esc(s.id)}" aria-label="Address bar">${nav}<label class="wurl"><input class="wu" type="text" value="${esc(p?webShown(p.u):'')}" placeholder="Type an address" aria-label="Address" spellcheck="false" autocomplete="off"></label>${p?`<button type="button" class="ib" data-a="wext" aria-label="Open in browser" title="Open in browser">${ic('open')}</button>`:''}</form>`}
@@ -32,6 +37,7 @@ function webPaint(s){const sb=pq(s,'.sbody');if(!sb)return;
   const f=sb.querySelector('.wbar'),body=sb.querySelector('.web')?.lastElementChild;if(!f||!body)return;const w=s.wst||{},p=s.web;
   if(!!f.querySelector('[data-a=wext]')!==!!p)f.outerHTML=webBar(s);
   const want=!p?'wempty':s.werr?'tend':'wv';if(!body.classList.contains(want)||(s.werr&&body.dataset.u!==s.werr.url)){body.outerHTML=webBody(s);webSync()}
+  const gn=sb.querySelector('.wnote'),gw=p?webGs(s):'';if((gn?gn.dataset.g:'')!==gw){gn?.remove();if(gw)sb.querySelector('.web')?.lastElementChild?.insertAdjacentHTML('beforebegin',webG(s))}
   if(!p)return;const g=sb.querySelector('.wbar'),b=g.querySelector('[data-v=back]'),fw=g.querySelector('[data-v=forward]'),r=g.querySelector('[data-v=reload],[data-v=stop]');
   if(b)b.disabled=!w.back;if(fw)fw.disabled=!w.fwd;
   if(r){const ld=!!w.loading&&!s.werr;if(r.dataset.v!==(ld?'stop':'reload')){r.dataset.v=ld?'stop':'reload';r.setAttribute('aria-label',ld?'Stop':'Reload');r.innerHTML=ic(ld?'x':'reload')}}
@@ -104,7 +110,7 @@ function webAct(a,b,s){if(!s)return;
   if(a==='wopen'){const p=s.web||s.wnext;if(p&&webRemote(p))APP?.shell?.open(p.u);return}
   const W=webW();if(!W){if(a==='wext'&&s.web&&webRemote(s.web))window.open(s.web.u,'_blank','noopener');return}
   if(a==='wnav'){if(s.werr&&b.dataset.v==='reload'){const u=s.werr.url;s.werr=null;if(u&&s.web)s.web={...s.web,u};webPaint(s);webShow(s,1)}else W.nav(s.id,b.dataset.v)}
-  else if(a==='wext')W.external(s.id).then(r=>{if(r&&r.error)toast(r.error)})}
+  else if(a==='wext')W.external(s.id,b.dataset.v).then(r=>{if(r&&r.error)toast(r.error)})}
 // what you type in the address bar: a web address, a local server, or a file's path
 function webAddr(v){v=String(v||'').trim();if(!v||/\s/.test(v))return null;
   if(/^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d+)?([/?#]|$)/i.test(v))return 'http://'+v;
