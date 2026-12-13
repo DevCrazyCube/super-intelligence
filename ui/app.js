@@ -98,7 +98,7 @@ function side(){const r=R(),nn=S.filter(needs).length;
   $('#slist').innerHTML=L2.length?L2.map(e=>e.g?growH(e.g,r.g===e.g):srowH(e.s,r.s===e.s&&!r.g)).join(''):`<p class="hint" style="padding:4px 10px">Sessions you start show up here.</p>`;
   if(seen.size)$('#slist').querySelectorAll('a.nr').forEach(a=>{if(!seen.has(a.getAttribute('href')))M.slideIn(a.parentNode)})}
   M.ind($('#nav'));M.ind($('#slist'));
-  $('#sfoot').innerHTML=`<a class="nr${r.v==='settings'?' on':''}" href="#settings"${r.v==='settings'?' aria-current="page"':''}>${ic('tune')}<span class="nl">Settings</span></a>`+(APP?`<p>SI ${esc(APP.version)} on ${esc(APP.host||'this machine')}</p>`:`<div class="use">${logo('claude')}<span>Claude</span><span class="num">62%</span><div class="bar"><i style="width:62%"></i></div></div><div class="use">${logo('codex')}<span>Codex</span><span class="num">41%</span><div class="bar"><i style="width:41%"></i></div></div><p>Of each 5-hour limit, sample numbers. The sessions are scripted; the folders are yours.</p>`);
+  $('#sfoot').innerHTML=`<a class="nr${r.v==='settings'?' on':''}" href="#settings"${r.v==='settings'?' aria-current="page"':''}>${ic('tune')}<span class="nl">Settings</span></a>`+(APP?`<p id="sver">${verLine()}</p>`:`<div class="use">${logo('claude')}<span>Claude</span><span class="num">62%</span><div class="bar"><i style="width:62%"></i></div></div><div class="use">${logo('codex')}<span>Codex</span><span class="num">41%</span><div class="bar"><i style="width:41%"></i></div></div><p>Of each 5-hour limit, sample numbers. The sessions are scripted; the folders are yours.</p>`);
   $('#ttl').textContent=r.title||(r.v==='s'?r.s.t:r.v==='project'||r.v==='files'?(fm.cur===ROOT?'Home':fm.cur.n):r.v==='skills'?'Skills':r.v==='memory'?'Memory':TABS.find(t=>t[0]===r.tab)[1]);schedPaint(r);topPaint()}
 
 const hdr=o=>`${o.back?`<a class="back" href="#${o.back[0]}">${ic('back')}${o.back[1]}</a>`:''}<header class="ph"><div><h1>${o.t}</h1>${o.sub?`<p class="sub">${o.sub}</p>`:''}</div>${o.act?`<div class="acts">${o.act}</div>`:''}</header>`;
@@ -834,14 +834,14 @@ const segH=(k,lab,opts,cur)=>`<div class="seg" data-k="${k}" role="radiogroup" a
 // a choice made elsewhere (the palette, SI's menu) shows on the page too
 function segPick(k,v){const r=$(`input[name=${k}][value=${v}]`);if(r&&!r.checked){r.checked=true;M.seg(r.closest('.seg'))}}
 const setSec=(h,first)=>h?`<section class="sec${first?' first':''}">${h}</section>`:'';
-V.settings=()=>{const g=PREF.glass==='solid'?'solid':'system',ga=PREF.ga??.72,ph=APP&&APP.phone;if(ph)(ph.get||ph.topic)().then(o=>{if(o&&!o.error){PH=o;phonePaint()}});
+V.settings=()=>{const g=PREF.glass==='solid'?'solid':'system',ga=PREF.ga??.72,ph=APP&&APP.phone;if(ph)(ph.get||ph.topic)().then(o=>{if(o&&!o.error){PH=o;phonePaint()}});upLoad();
   return `<div class="page">${hdr({t:'Settings'})}${setSec(`<h3 class="sg">Appearance</h3><div class="sets">
 ${setRow('Theme',`System follows ${PHONE?'this phone':'your computer'}’s light or dark mode.`,segH('theme','Theme',[['system','System'],['light','Light'],['dark','Dark']],PREF.theme||'system'))}
 ${PHONE?'':APP?setRow('Window',{id:'lookn',t:lookNote()},segH('glass','Window background',[['system','Glass'],['solid','Solid']],g))+
 setRow('Glass opacity','Lower lets more of the desktop through.',`<div class="rng"><input type="range" id="gas" min=".35" max=".95" step=".01" value="${ga}" style="--p:${gaP(ga)}" aria-label="Glass opacity"><span class="num" id="gav">${Math.round(ga*100)}%</span></div>`,` id="gaset"${g==='solid'?' hidden':''}`)
 :setRow('Window','In the SI app it turns to glass when your compositor blurs windows.')}
 ${setRow('Where SI lives',PHONE?'Show SI on your pages, or hide it.':APP&&APP.buddy?'On the desktop SI stays where you put it. Drag to move, click to talk.':'In the app, SI can also live on your desktop, outside the window.',segH('buddy','Where SI lives',[['app','In the app'],...(APP&&APP.buddy?[['desk','Desktop']]:[]),['off','Hidden']],PREF.buddy||'app'))}
-</div>`,1)}${setSec(webSets())}${setSec(phoneSets())}</div>`};
+</div>`,1)}${setSec(webSets())}${setSec(phoneSets())}${setSec(upSets())}</div>`};
 const openSettings=()=>go('settings');
 const gaP=v=>((v-.35)/.6).toFixed(3);
 
@@ -850,8 +850,8 @@ const gaP=v=>((v-.35)/.6).toFixed(3);
 let PH=null;
 const phoneSets=()=>APP&&APP.phone&&APP.phone.pair?`<h3 class="sg">Phone</h3><div class="sets" id="phs">${phoneH()}</div>`:PHONE&&APP&&APP.shell?`<h3 class="sg">This phone</h3><div class="sets" id="phs">${phoneH()}</div>`:'';
 function phoneH(){const o=PH||{};
-  if(PHONE)return `<div class="set"><div><b>Computer</b><small>${esc(APP.host)}. SI on your phone works through SSH over Tailscale.</small></div><button type="button" class="btn" data-a="phforget">Forget</button></div>
-<div class="set"><div><b>Pings</b><small>${!o.topic?'Turn on pings in Settings on the computer, and this phone shows them.':o.allowed==='no'?"Android isn't letting SI show notifications, so pings can't reach this phone.":o.allowed==='ask'?'Allow notifications, and this phone shows a ping when a session needs you.':'This phone shows a ping when a session needs you, even with SI closed. Only that something does, never what.'}</small></div>${o.topic&&o.allowed&&o.allowed!=='yes'?'<button type="button" class="btn" data-a="phallow">Allow</button>':''}</div>`;
+  if(PHONE)return `<div class="set"><div><b>Computer</b><small>${esc(APP.host)}. SI on your phone works through SSH over Tailscale.${UP&&UP.newer?` SI ${esc(UP.latest.version)} is out for it: Update is in Settings on the computer.`:''}</small></div><button type="button" class="btn" data-a="phforget">Forget</button></div>
+<div class="set"><div><b>Pings</b><small>${!o.topic?'Turn on pings in Settings on the computer, and this phone shows them.':o.allowed==='no'?"Android isn't letting SI show notifications, so pings can't reach this phone.":o.allowed==='ask'?'Allow notifications, and this phone shows a ping when a session needs you.':'This phone shows a ping when a session needs you, even with SI closed. Only that something does, never what.'}</small></div>${o.topic&&o.allowed&&o.allowed!=='yes'?'<button type="button" class="btn" data-a="phallow">Allow</button>':''}</div>${phUpH()}`;
   const ph=o.phones||[];
   return `<div class="set"><div><b>${ph.length?ph.length>1?'Your phones':'Your phone':'Pair a phone'}</b><small>${ph.length?ph.map(x=>`${esc(x.name)} <button type="button" class="lk" data-a="phrm" data-v="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">Remove</button>`).join(' · '):'Use SI from your phone: its sessions, chats and terminals, over Tailscale.'}</small></div><button type="button" class="btn" data-a="phpair">${ph.length?'Pair another':'Pair'}</button></div>
 <div class="set"><div><b>Pings</b><small>When a session needs you while you're away from this window, SI on your phone shows a ping, even when it's closed. It goes through ntfy.sh and says only that something needs you.${o.topic?` Another device can get them in the ntfy app, from <span class="num">${esc(o.topic)}</span>.`:''}</small></div><span class="phrow">${o.topic?'<button type="button" class="lk" data-a="phtest">Test</button>':''}<button type="button" class="tg" data-a="phpings" aria-pressed="${!!o.pings}" aria-label="Pings"></button></span></div>
@@ -872,6 +872,39 @@ APP&&APP.phone&&APP.phone.onPings&&APP.phone.onPings(o=>{PH={...PH,...o};phonePa
 APP&&APP.phone&&APP.phone.onPaired&&APP.phone.onPaired(p=>{if(p.phones){PH={...PH,phones:p.phones}}const b=$('#phb');
   if(b){b.innerHTML=`<div class="empty"><b>${p.error?'Not paired':p.expired?'The code expired':`Paired with ${esc(p.name)}`}</b><p>${p.error?esc(p.error):p.expired?'Pair again to show a new one.':'Your phone can reach SI now. Pings and Stay awake are in Settings.'}</p></div>`;const c=$('#phf .dact');if(c)c.innerHTML='<button type="button" class="btn pri" data-a="close">Done</button>'}
   else if(p.name)toast(`Paired with ${p.name}`)});
+
+/* updates. The computer's (app/update.js) in a section of their own: the version, and once a newer one is out, Update
+   and What's new. On the phone, the app's own (phone/page/bridge.js) under This phone. Never in rose, which is for what
+   needs you; the sidebar's version line says it too, in its own grey, so it's seen without opening Settings */
+let UP=null,UPP=null;
+const verLine=()=>`SI ${esc(APP.version)} on ${esc(APP.host||'this machine')}${PHONE?(UPP&&UPP.newer?` · <a href="#settings">Phone app ${esc(UPP.latest)} is out</a>`:''):UP&&UP.newer?` · <a href="#settings">${esc(UP.latest.version)} is out</a>`:''}`;
+const upSets=()=>!PHONE&&APP&&APP.update?`<h3 class="sg">Updates</h3><div class="sets" id="ups">${upH()}</div>`:'';
+const upLk=a=>`<button type="button" class="lk" data-a="${a}">What’s new</button>`;
+const upPct=o=>`Downloading${o.progress!=null?` ${Math.round(o.progress*100)}%`:''}…`;
+function upH(){const o=UP||{version:APP.version,state:'idle'},v=o.latest&&o.latest.version,e=o.error&&o.error.text;
+  const busy={downloading:upPct(o),verifying:'Checking the package…',installing:'Installing. Your computer asks for your password.',restarting:'SI restarts now. Your sessions keep running.'}[o.state];
+  if(busy)return setRow(o.state==='restarting'?`SI ${esc(v)} is installed`:`Updating to SI ${esc(v)}`,busy);
+  if(v){const bad=e&&o.error.when==='install';
+    return setRow(`SI ${esc(v)} is out`,bad?esc(e):o.installed?`You have ${esc(o.version)}. Updating asks for your password, then SI restarts; your sessions keep running.`:`You have ${esc(o.version)}, from source: update it with git pull.`,
+      o.canInstall?`<span class="phrow">${upLk('upnew')}<button type="button" class="btn" data-a="upgo">${bad?'Try again':'Update'}</button></span>`:upLk('upnew'))}
+  return setRow(o.checked&&!e?`SI ${esc(o.version)}, up to date`:`SI ${esc(o.version)}`,o.state==='checking'?'Looking for a new version…':e?esc(e):o.installed?'SI looks for a new version when it starts and every few hours.':'This SI runs from source, so it updates with git pull.',
+    `<button type="button" class="btn" data-a="upcheck"${o.state==='checking'?' disabled':''}>Check now</button>`)}
+// the app on the phone: the same row, Android's own dialog in place of the password
+function phUpH(){const o=UPP;if(!o||!o.current)return '';const v=o.latest,e=o.error&&o.error.text,bad=e&&o.error.when==='install';
+  const busy={downloading:upPct(o),installing:'Android asks you to confirm it.'}[o.state];
+  if(busy&&v)return setRow(`Updating SI on your phone to ${esc(v)}`,busy,o.state==='installing'&&o.confirm?`<button type="button" class="btn" data-a="phupgo">Confirm</button>`:'');
+  if(o.newer&&v)return setRow(`SI on your phone ${esc(v)} is out`,bad?esc(e):`You have ${esc(o.current)}. Android asks you to confirm, and this phone stays paired.`,`<span class="phrow">${upLk('phupnew')}<button type="button" class="btn" data-a="phupgo">${bad?'Try again':'Update'}</button></span>`);
+  return setRow(o.checked&&!e?`SI on your phone ${esc(o.current)}, up to date`:`SI on your phone ${esc(o.current)}`,o.state==='checking'?'Looking for a new version…':e?esc(e):'It looks for a new version when it opens, at most every few hours.',`<button type="button" class="btn" data-a="phupcheck"${o.state==='checking'?' disabled':''}>Check now</button>`)}
+function upPaint(){const b=$('#ups');if(b)b.innerHTML=upH();const p=$('#sver');if(p)p.innerHTML=verLine();if(PHONE)phonePaint()}
+const upLoad=()=>{if(APP&&APP.update)APP.update.get().then(o=>{if(o&&o.version){UP=o;upPaint()}});if(PHONE&&APP&&APP.phone&&APP.phone.update){UPP=APP.phone.update.state();upPaint()}};
+async function upAct(a){
+  if(a.startsWith('ph')){APP.phone.update[{phupcheck:'check',phupgo:'install',phupnew:'open'}[a]]();return}
+  const U=APP.update,o=await (a==='upnew'?U.open():a==='upcheck'?U.check():U.install());
+  if(!o||!o.version){if(o&&o.error)toast(o.error);return}
+  UP=o;upPaint();if(a==='upcheck'&&!o.newer&&!o.error)toast(`SI ${o.version} is the newest`)}
+APP&&APP.update&&APP.update.onState(o=>{UP=o;upPaint()});
+APP&&APP.phone&&APP.phone.update&&APP.phone.update.onState(o=>{UPP=o;upPaint()});
+upLoad();
 
 /* skills: write one, or bring them in from GitHub or a folder */
 const toolsH=()=>`<div class="fld"><span class="lb">Turn on for</span><div class="chks">${['claude','codex'].filter(k=>st.tools[k]||!APP).map(k=>`<label class="chk"><input type="checkbox" name="skto" value="${k}" checked>${logo(k)} ${AG[k].n}</label>`).join('')}</div></div>`;
@@ -953,6 +986,7 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'rediff':loadDiff(s);break;
   case 'settings':openSettings();break;
   case 'phpair':case 'phpings':case 'phawake':case 'phrm':case 'phtest':case 'phallow':case 'phforget':phoneAct(a,v);break;
+  case 'upcheck':case 'upgo':case 'upnew':case 'phupcheck':case 'phupgo':case 'phupnew':upAct(a);break;
   case 'key':termKey(s,v);break;
   case 'phcopy':navigator.clipboard.writeText(v).then(()=>toast('Copied the pairing link. It works once, for five minutes.'),()=>{});break;
   case 'resume':newSess(null,undefined,'','','resume');break;

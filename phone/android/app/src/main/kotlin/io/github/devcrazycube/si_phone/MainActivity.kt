@@ -14,8 +14,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 // What SI on the phone needs from Android itself: links from pings (si://session/<id>), opening links in other apps,
-// going to the background on Back, the phone's name for pairing, the left edge for opening SI's sidebar, and pings:
-// the topic they come from (PingService) and whether Android lets SI show them.
+// going to the background on Back, the phone's name for pairing, the left edge for opening SI's sidebar, pings: the
+// topic they come from (PingService) and whether Android lets SI show them, and the app's own updates (Updater).
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var asking: MethodChannel.Result? = null
@@ -23,6 +23,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PingService.channels(this)
+        Updater.tidy(this)
     }
 
     // pings that were on when SI last ran: waiting for them again, if Android stopped that (after boot it's PingsStart)
@@ -51,10 +52,21 @@ class MainActivity : FlutterActivity() {
                     // <server>/<topic> while pings are on, null when they're off or the phone forgot the computer
                     "pings" -> { PingService.set(this, call.arguments as? String); result.success(true) }
                     "notices" -> notices(call.arguments as? String ?: "check", result)
+                    "version" -> result.success(Updater.current(this))
+                    // the app's own updates: "state", "auto", "check", "install", or "open" for the release's page
+                    "update" -> {
+                        val mode = call.arguments as? String ?: "state"
+                        if (mode == "open") Updater.page(this)?.let { u ->
+                            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { }
+                        }
+                        result.success(Updater.ask(this, mode))
+                    }
                     else -> result.notImplemented()
                 }
             }
         }
+        // how an update goes on, as it goes
+        Updater.listener = { s -> channel?.invokeMethod("update", s) }
     }
 
     // Whether Android lets SI show pings: "yes", "no", or "ask" before SI has asked (Android 13 and later). "check"
@@ -109,6 +121,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         asking?.success(noticeState())
         asking = null
+        Updater.listener = null
         super.onDestroy()
     }
 

@@ -18,7 +18,7 @@ SI's page (WebView) ── /rpc ── this app ── SSH ── si rpc ── 
 - **The app** (`lib/`) serves that page on `127.0.0.1` with a one-time token, and passes the page's `/rpc` lines to
   `si rpc` on the computer over SSH (dartssh2). One SSH connection, pinned to the computer's host key; each page load
   gets its own `si rpc`. It also does what a page can't: the camera for pairing, the key in the Android keystore,
-  the back button, pings and the links in them, and reaching the computer again when the phone wakes.
+  the back button, pings and the links in them, reaching the computer again when the phone wakes, and its own updates.
 - **On the computer**, `si rpc` joins the running app on its control socket. `app/remote.js` serves the phone's calls
   with the same handlers the window uses, and sends it the same events. Calls that only make sense at the computer
   (a desktop file opener, the folder picker, SI on the desktop, pairing) are refused.
@@ -79,6 +79,29 @@ close the app, and tap Test on the computer. A ping should come within seconds, 
 lock the phone for a few minutes, make a session ask something, and leave the computer's window: its ping should open
 that session. After restarting the phone, Test should still come without opening SI first.
 
+## Updates
+
+The app updates itself from the same GitHub releases as SI on the computer. When it opens or comes back to the front,
+once six hours have gone by since it last asked, it asks GitHub's API for the latest release (`Updater.kt`, from
+`lib/core/shell.dart`), and takes the newest `si-phone-A.B.C-arm64.apk` in it if it's newer than its own version
+(`Update.kt`, plain Kotlin, checked on a JVM by `scripts/shots/phone_update_unit.sh`). Never an older one, a draft or a
+pre-release. Settings, under This phone, then show it with **Update** and **What's new** (the release's page, in the
+browser), and the sidebar's version line says so.
+
+Update downloads the APK into the app's cache, over https from GitHub only (a redirect anywhere else stops it), checks
+it is the size and has the sha256 GitHub's API gives for it, and hands it to Android's `PackageInstaller` in a session.
+Android shows its own dialog to confirm; the first time it asks to allow installs from SI (`REQUEST_INSTALL_PACKAGES`).
+Android checks the APK is signed with the same key as the app, and replaces it in place: the pairing and the phone's
+key stay. Android won't show its dialog to an app in the background, so if you leave SI while it downloads, the row
+says Android asks you to confirm it and has **Confirm**, which brings the dialog back. Releases aren't signed, so this
+trusts GitHub's checksum over TLS.
+
+To check it on a phone: install the previous release's APK and pair it, then open SI. Settings → This phone should
+say the newer app is out within seconds (or after Check now). Tap Update: it downloads, Android asks to allow installs
+from SI the first time (allow it, then go back), then asks to confirm the update. After it installs, open SI again: it
+should be the new version (Settings shows it) and still reach the computer without pairing again. Cancel Android's
+dialog once to see Settings say so, with Try again, and switch to another app during a download once to see Confirm.
+
 ## Building
 
 ```sh
@@ -92,12 +115,16 @@ The release key lives outside the repository: `key.properties` (storeFile, store
 ## Testing
 
 - `flutter test`: pairing, the phone's key, the local server, the page's line, and what the app does with the
-  computer's answer about pings, in plain Dart.
+  computer's answer about pings and with Android's about its own update, in plain Dart.
 - `sh scripts/shots/pings_unit.sh`: the reader for ntfy's stream (`Pings.kt`) on a plain JVM, against a stand-in.
+- `sh scripts/shots/phone_update_unit.sh`: the app's updates (`Update.kt`) on a plain JVM, against a stand-in for
+  GitHub: which APK counts as newer, how often it asks, and the download refused for the wrong checksum or size or a
+  redirect elsewhere.
 - `sh scripts/shots/phone.sh`: the whole thing without a phone. The example world and stand-in agents, SI offscreen,
   an SSH server of the test's own on a free port of 127.0.0.1, `scripts/shots/relay.js` standing in for this app's
   shell, and the phone's page in headless Chrome at 390×844 (`phone-tour.js`), which pairs, opens the drawer, answers
   a question from its card, types in a terminal with the key row, starts a session, and opens SI again after it quits.
   On the way it checks pings: the topic the phone learns, pings turned off and on at once, Allow in the phone's
-  Settings (relay.js stands in for Android), and Test on the computer reaching a stand-in for ntfy.sh. With `FLUTTER`
-  set it also runs `test/live_test.dart`, this app's own code against the same SI over SSH.
+  Settings (relay.js stands in for Android), and Test on the computer reaching a stand-in for ntfy.sh; and the app's
+  own update in Settings (relay.js says a newer app is out), up to Android's dialog to confirm. With `FLUTTER` set it
+  also runs `test/live_test.dart`, this app's own code against the same SI over SSH.

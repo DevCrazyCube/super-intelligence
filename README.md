@@ -373,8 +373,8 @@ curl -LO https://github.com/DevCrazyCube/super-intelligence/releases/download/v0
 makepkg -si
 ```
 
-SI is not on the AUR yet. To update, install the newer release the same way. To remove SI, `sudo pacman -R si`;
-your sessions keep running and `~/.agents` stays. To package unreleased changes from a clone, see
+SI is not on the AUR yet. To update, see [Updating](#updating). To remove SI, `sudo pacman -R si`; your sessions keep
+running and `~/.agents` stays. To package unreleased changes from a clone, see
 [docs/development.md](docs/development.md#build-the-arch-package).
 
 ### From source
@@ -396,8 +396,28 @@ The Android app is in the same release:
 Open that link on the phone, allow your browser to install apps when Android asks, and install it. It needs
 Android 7.0 or later on a 64-bit ARM phone; on the computer, SI 0.4.1 or later, an SSH server (`sudo systemctl enable --now
 sshd`) and [Tailscale](https://tailscale.com) on both. Then pair them: on the computer, Settings → Phone → Pair, and
-scan the code SI shows with the phone. A newer APK installs over the old one and keeps the pairing. Pings need no
-other app: turn them on in Settings → Phone on the computer, and allow notifications when SI on the phone asks.
+scan the code SI shows with the phone. A newer APK installs over the old one and keeps the pairing, and the app can
+update itself (see below). Pings need no other app: turn them on in Settings → Phone on the computer, and allow
+notifications when SI on the phone asks.
+
+### Updating
+
+SI looks for a newer release when it starts and every few hours: a request to GitHub's API, without an account.
+When one is out, Settings → Updates says so, and so does the version line at the foot of the sidebar. **Update**
+downloads the release's package, checks that it is the size and has the SHA-256 checksum GitHub's API gives for it
+and that it is SI's package at that version, and installs it with `pkexec pacman -U`: your desktop's own password
+dialog asks, and SI never sees the password. Then SI restarts; your sessions keep running in tmux. The dialog comes
+from a polkit agent, which GNOME and KDE run already; on Hyprland, run one such as `hyprpolkitagent`. Installing
+the newer release yourself with `sudo pacman -U`, as above, works as well. SI run from source says to update with
+`git pull` instead.
+
+SI on your phone does the same for itself: when you open it, at most every few hours, it looks for a newer app, and
+its Settings, under This phone, offer it. **Update** downloads the APK, checks it against GitHub's checksum the same
+way, and hands it to Android, which asks you to confirm (the first time, to allow installs from SI) and checks that
+it is signed with the same key, so it updates in place and stays paired.
+
+Releases aren't signed: both trust GitHub, reached over TLS and nowhere else, for the checksum. Only a newer release
+is ever offered, never an older one or a pre-release.
 
 ## Use
 
@@ -498,10 +518,12 @@ flowchart LR
 
 ## Your data
 
-- SI makes no network requests of its own, with three exceptions: adding a skill from a GitHub link runs a shallow
+- SI makes no network requests of its own, with four exceptions: adding a skill from a GitHub link runs a shallow
   `git clone` of it, with the credentials git already has; adding or changing an API key asks that provider for its
-  list of models, with the key; and phone pings, if you turn them on, go through ntfy.sh (the computer posts them, the
-  phone app reads them there). Looking for model servers on this computer only asks `localhost`.
+  list of models, with the key; phone pings, if you turn them on, go through ntfy.sh (the computer posts them, the
+  phone app reads them there); and SI and the phone app ask GitHub's API for the latest release every few hours, with
+  no account, and download it from GitHub when you choose Update. Looking for model servers on this computer only asks
+  `localhost`.
 - The agents do what they always do: Claude Code, Codex and Gemini talk to their own services, or to the AI you
   started them on, and to the connectors you add.
 - Where SI keeps things:
@@ -512,6 +534,8 @@ flowchart LR
     `~/.config/systemd/user` (`si-auto-<name>`), and the connector list in `~/.agents/connectors.json`;
   - paired phones in `~/.ssh/authorized_keys` (marked `si-phone`) and `~/.agents/si/phone.json`;
   - the AIs you add in `~/.config/SI/ais.json`, and their keys in `~/.config/SI/ai-keys.json`, readable only by you;
+  - what SI last heard about releases in `~/.config/SI/update.json`, and an update, only while it installs, in a
+    folder of its own under `~/.cache/si`;
   - the shared instructions and skills in `~/.agents`, and settings in the app's local storage. The trash is the
     standard `~/.local/share/Trash`.
 

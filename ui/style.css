@@ -135,6 +135,9 @@ svg.defs{position:absolute;width:0;height:0;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--ink2);border-radius:2px}
 .bar i.q{background:var(--line2)}
 .sfoot p{margin:0}
+/* "0.4.2 is out" after the version: a link in the line's own grey, nothing louder */
+.sfoot p a{color:inherit;text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}
+.sfoot p a:hover{color:var(--ink);text-decoration-color:currentColor}
 #mainw{display:flex;flex-direction:column;height:100%;min-width:0}
 #top{display:none}
 #main{flex:1;min-height:0;overflow:auto;container-type:inline-size}
@@ -568,12 +571,15 @@ kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 
 .set>div:first-child{flex:1}
 .set b{display:block;font-weight:600}
 .set small{display:block;color:var(--ink3);font-size:13px;line-height:1.45;margin-top:2px;text-wrap:pretty}
-.set>.btn{height:34px}
-@media (pointer:coarse){.set>.btn{height:44px}}
+.set>.btn,.set>.phrow>.btn{height:34px}
+@media (pointer:coarse){.set>.btn,.set>.phrow>.btn{height:44px}}
+/* a link alone at the end of a row: its words end where the other controls do */
+.set>.lk:last-child{margin-right:-10px}
 /* a choice's options are as wide as their words; the switch's drawn track ends where the other controls do */
 .set>.seg label{flex:none}
 .set .tg{margin-right:-6px}
-@container (max-width:560px){.set:has(>.seg,>.rng,>.btn){flex-wrap:wrap}.set:has(>.seg,>.rng,>.btn)>div:first-child{flex-basis:100%}
+@container (max-width:560px){.set:has(>.seg,>.rng,>.btn,>.phrow>.btn){flex-wrap:wrap}.set:has(>.seg,>.rng,>.btn,>.phrow>.btn)>div:first-child{flex-basis:100%}
+ .set>.phrow:has(>.btn)>.lk:first-child{margin-left:-10px}
  .set>.seg{display:flex;width:100%}.set>.seg label{flex:1 1 0;min-width:max-content}.set>.rng{width:100%}.set>.rng input{flex:1;width:auto}}
 /* the glass slider: SI's colours fill the track up to the thumb */
 .rng{display:flex;align-items:center;gap:12px}

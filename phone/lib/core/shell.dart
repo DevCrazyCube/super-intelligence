@@ -1,9 +1,9 @@
 // What the phone app does for SI's page: pairs, reaches the computer, and passes the page's /rpc lines to `si rpc`
 // there and back. It tells the page where things stand with {"$":"state"} messages, and the page asks it for what
-// only the app can do ({"$":"scan"}, "retry", "launch", "forget", "open", "allow"). It also learns from the computer
-// where pings come from, for Android to keep a line open to them, and tells the page whether Android lets SI show
-// them ({"$":"pings"}). scripts/shots/relay.js does the same with OpenSSH, for testing in a desktop browser. Plain
-// Dart, so tests run it.
+// only the app can do ({"$":"scan"}, "retry", "launch", "forget", "open", "allow", "update"). It also learns from the
+// computer where pings come from, for Android to keep a line open to them, and tells the page whether Android lets SI
+// show them ({"$":"pings"}), and how the app's own update stands ({"$":"update"}). scripts/shots/relay.js does the same
+// with OpenSSH, for testing in a desktop browser. Plain Dart, so tests run it.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -33,18 +33,25 @@ class Shell {
   /// whether Android lets SI show pings: 'yes', 'no', or 'ask' before it has asked. 'check' only says; 'auto' asks
   /// once, the first time pings are on; 'allow' is the person tapping Allow, which asks again or opens Android's settings
   final Future<String> Function(String mode) notices;
+  /// the app's own updates, which Android does (Updater.kt): 'state', 'auto' (asks GitHub once six hours have gone
+  /// by), 'check' (Check now), 'install' (Android asks to confirm) or 'open' (the release's page). Each answers with
+  /// where things stand, and Android says so again as an update goes on ([updateState])
+  final Future<Object?> Function(String mode) update;
 
   Shell({required this.store, required this.scan, required this.paste, required this.open, this.deviceName = 'Phone', this.address, this.user,
-      this.listen = _noListen, this.notices = _noNotices});
+      this.listen = _noListen, this.notices = _noNotices, this.update = _noUpdate});
 
   static Future<void> _noListen(String? topic) async {}
   static Future<String> _noNotices(String mode) async => 'yes';
+  static Future<Object?> _noUpdate(String mode) async => null;
 
   Link? _link;
   final _pages = <_Page>{};
   bool _paused = false, _pingsOn = false;
   String _allowed = 'yes';
   String? _pendingLink, _pendingPair;
+  Map<String, dynamic>? _update;
+  Timer? _updates;
 
   Future<(Computer, PhoneKey)?> _paired() async {
     final c = await store.read('computer'), k = await store.read('key');
@@ -96,10 +103,33 @@ class Shell {
     for (final p in _pages.where((p) => !p.closed)) { p.pingState(); }
   }
 
+  static const _updateModes = {'state', 'auto', 'check', 'install', 'open'};
+
+  /// asks Android about the app's own updates (see [update]) and tells the pages
+  Future<void> updates(String mode) async {
+    if (!_updateModes.contains(mode)) return;
+    try { updateState(await update(mode)); } catch (_) {}
+  }
+
+  /// where the app's own update stands, for Settings on every page
+  void updateState(Object? s) {
+    if (s is! Map) return;
+    _update = jsonDecode(jsonEncode(s)) as Map<String, dynamic>;
+    for (final p in _pages.where((p) => !p.closed)) { p.send({r'$': 'update', 'a': _update}); }
+  }
+
+  /// looks for an update now (Android asks GitHub only once six hours have gone by) and every hour while in front
+  void watchUpdates() {
+    updates('auto');
+    _updates?.cancel();
+    _updates = Timer.periodic(const Duration(hours: 1), (_) { if (!_paused) updates('auto'); });
+  }
+
   /// a page connected to /rpc
   void attach(WebSocket ws) {
     final p = _Page(this, ws);
     _pages.add(p);
+    if (_update != null) p.send({r'$': 'update', 'a': _update});
     if (_pendingLink != null) { p.send({r'$': 'link', 'a': {'id': _pendingLink}}); _pendingLink = null; }
     p.start();
     if (_pendingPair != null) { final t = _pendingPair!; _pendingPair = null; p._pair(t); }
@@ -133,6 +163,7 @@ class Shell {
       if (!ok || !p.up) { p.connect(); } else { p.askPings(); }
     }
     await notice(_pingsOn ? 'auto' : 'check');
+    await updates('auto');
   }
 }
 
@@ -250,7 +281,7 @@ class _Page {
     if (data.startsWith(r'{"$"')) {
       Map<String, dynamic> m;
       try { m = jsonDecode(data) as Map<String, dynamic>; } catch (_) { return; }
-      final a = (m['a'] as Map?)?.cast<String, dynamic>() ?? const {};
+      final a = m['a'] is Map ? (m['a'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
       switch (m[r'$']) {
         case 'scan':
         case 'paste':
@@ -281,6 +312,9 @@ class _Page {
           if (url is String && RegExp(r'^https?://').hasMatch(url)) shell.open(url);
         case 'allow':
           await shell.notice('allow');
+        case 'update':
+          final d = a['do'];
+          if (d is String && d != 'auto' && d != 'state') await shell.updates(d);
       }
       return;
     }

@@ -1,8 +1,8 @@
 // SI on your phone: a thin shell around SI's own page. The page (assets/ui, built by scripts/build.py phone) is the
 // desktop's, in a WebView; this app serves it on the phone, and passes its calls over SSH to SI on the computer
 // (lib/core). Only what a page can't do lives here: the camera for pairing, the key in the Android keystore, the back
-// button, pings (Android keeps a line open to them: PingService.kt) and the links in them, and reaching the computer
-// again when the phone wakes.
+// button, pings (Android keeps a line open to them: PingService.kt) and the links in them, reaching the computer
+// again when the phone wakes, and the app's own updates (Updater.kt).
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -75,6 +75,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       deviceName: (model == null || model.isEmpty) ? 'Phone' : model,
       listen: (topic) => _android.invokeMethod('pings', topic),
       notices: (mode) async => await _android.invokeMethod<String>('notices', mode) ?? 'yes',
+      update: (mode) => _android.invokeMethod<Object?>('update', mode),
     );
     server = LocalServer(
       asset: (path) async {
@@ -105,8 +106,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     // si://session/<id> from a ping: the one the app opened with, and any that come while it runs
     _android.setMethodCallHandler((call) async {
       if (call.method == 'link') _deepLink(call.arguments as String?);
+      // how the app's own update goes on (Updater.kt)
+      if (call.method == 'update') shell.updateState(call.arguments);
     });
     _deepLink(await _android.invokeMethod<String>('initialLink').catchError((_) => null));
+    shell.watchUpdates();
     setState(() => web = c);
   }
 

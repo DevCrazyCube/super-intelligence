@@ -32,7 +32,8 @@
 | `app/pages.js` | Finds the pages an agent opens in its transcript and on its screen (no Electron, so it's tested in plain Node) |
 | `app/remote.js` | The phone's way in: `si rpc` joins the app on its control socket and makes the window's calls, served by the same handlers |
 | `app/phones.js` | Pairing a phone, pings to it through ntfy.sh, and keeping the computer awake while agents work |
-| `phone/` | The Android app (Flutter): SI's own page in a WebView, reaching the computer over SSH, and pings, which it shows itself; see `phone/README.md` |
+| `app/update.js` | Updates: GitHub's latest release, and installing it with `pkexec pacman -U` (no Electron, so it's tested in plain Node; see below) |
+| `phone/` | The Android app (Flutter): SI's own page in a WebView, reaching the computer over SSH, pings, which it shows itself, and its own updates; see `phone/README.md` |
 | `app/ui/`, `app/starter/` | Made from `ui/` and `starter/` by `scripts/build.py`; not in the repository, don't edit them |
 | `packaging/` | The launcher, desktop entry, icon and the Arch `PKGBUILD` |
 | `scripts/build.py` | Copies `ui/` into `app/ui/` and `starter/` into `app/starter/` for the app, and `ui/` into `phone/assets/ui/` for the phone (`build.py phone`) |
@@ -96,7 +97,8 @@ SI_SCALE=1 SI_FPS=30 sh scripts/shots/take.sh scripts/shots/clips.js   # the two
 `take.sh` builds an example world in a temporary folder (`world.py`: a made-up home with four projects, their git
 history, Claude Code and Codex conversations, skills, SI's notes and session list), starts stand-in agents (`agent.py`)
 on a tmux server of its own, and runs SI offscreen on it with an empty environment, so it can't reach your SI
-profile, your compositor or your tmux. `tour.js` walks the screens, then adds two connectors, schedules a session
+profile, your compositor or your tmux. GitHub is a stand-in too (`ghstub.mjs`, see [Updates](#updates)), so SI's look
+for a new version stays on this computer. `tour.js` walks the screens, then adds two connectors, schedules a session
 and runs the morning briefing once through the stand-ins (`clis.py`) for the pictures of those, and last adds an API
 key and Ollama through the stand-in provider and server (`aistub.py`) for the pictures of Agents and Add AI.
 `finish.py` lays each frame over a generated wallpaper with rounded corners and a soft shadow, and writes WebP files
@@ -138,6 +140,47 @@ added by its address, as Anthropic-compatible (Claude Code) or OpenAI-compatible
   with it. Servers on this computer are looked for only when you open *On this computer*, only at `127.0.0.1`,
   `localhost` and `[::1]`, and only with GET requests that list models; SI never loads or runs a model.
 - **The phone** lists AIs and starts sessions on them; adding, changing and removing them is kept for the computer.
+
+## Updates
+
+SI on the computer and the phone app each update themselves from the GitHub releases (`app/update.js`;
+`phone/android/.../Update.kt` and `Updater.kt`):
+
+- **Looking.** The computer asks `api.github.com` for the latest release a little after SI starts (not when it asked
+  in the last hour, so restarts don't add up), then whenever six hours have gone by (a ten-minute timer compares the
+  clock, so a sleeping laptop doesn't drift), and on Check now at most once a minute. A look that failed (offline,
+  GitHub answering an error) is tried again by the timer after half an hour; when GitHub says the hourly limit is
+  used up, not before the time it gives. Whatever asks, never more than six requests an hour, and it sends the last
+  answer's ETag, so a "not changed" doesn't count against GitHub's limit (sixty an hour without an account, for
+  everything on the network). What it learnt is in `update.json` in Electron's userData folder. Reading it
+  (`update:get`, the page, the sidebar) never asks GitHub. The phone app asks when it comes to the front, once six
+  hours have gone by, and Check now at most once a minute.
+- **What counts.** A release tagged exactly `vX.Y.Z` that is newer than the running version (`app/package.json`, or
+  the app's `versionName`); never an older one, a draft or a pre-release. On the computer its asset
+  `si-X.Y.Z-<rel>-any.pkg.tar.zst`, on the phone the newest `si-phone-A.B.C-arm64.apk`, each at the release's own link
+  on github.com and with GitHub's `sha256:` digest.
+- **Where it goes.** Only https, only `api.github.com`, `github.com` and the two hosts github.com sends a download on
+  to (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`), on the standard port; a redirect
+  anywhere else, or to http, stops it before it connects. Releases aren't signed, so this trusts GitHub's checksum
+  over TLS.
+- **Installing on the computer.** Only the installed package updates itself (`/usr/lib/si`); from source Settings says
+  to use `git pull`. The package goes into a fresh 0700 folder under `~/.cache/si`, must be the size GitHub gives and
+  have its sha256, and its `.PKGINFO` (read with `bsdtar`, not trusted from the name) must say `pkgname = si` and that
+  version. Then `pkexec /usr/bin/pacman -U --noconfirm <file>`: polkit shows its own password dialog, so SI never sees
+  the password. The folder is removed either way. Closing the dialog, a refused password, no polkit agent and pacman
+  failing (its last error line) each say so in Settings. After it installs, SI restarts (`app.relaunch`); sessions
+  live in tmux and keep running.
+- **Installing on the phone.** The APK goes to the app's cache, is checked the same way, and is handed to Android's
+  `PackageInstaller` in a session. Android shows its own dialog to confirm (the first time, it asks to allow installs
+  from SI: `REQUEST_INSTALL_PACKAGES`), checks it is signed with the same key, and replaces the app in place, so its
+  data and the pairing stay.
+- **The phone and the computer's update.** A phone may read whether there is one (`update:get`); checking, installing
+  and opening the release page are refused from a phone (`remote.js`) and answer only SI's own window (`main.js`).
+
+In a test run (`SI_SHOT`) SI looks for updates only at `SI_UPDATE_API`, which must be on this computer (without it, it
+never looks), installs only through `SI_PKEXEC` (without it, it refuses), counts as installed from the package only
+with `SI_UPDATE_INSTALLED`, opens no release page and writes down the restart instead of restarting. Outside a test run
+all three are ignored.
 
 ## Checks
 
@@ -210,6 +253,35 @@ for tools in, so it describes the made-up computer, not yours.
 In a test run (`SI_SHOT`) SI schedules only through `SI_SYSTEMCTL` into `SI_UNIT_DIR`, keeps notifications in
 `SI_NOTIFY_LOG` instead of showing them, and opens no browser; `take.sh` sets all three. `SI_RUN_SETTLE` and
 `SI_RUN_WAIT` shorten how long `si run` waits for a briefing, and `SI_NOW` sets the time it thinks it is.
+
+```sh
+node scripts/shots/update_unit.mjs                # updates on the computer: app/update.js, no Electron
+sh scripts/shots/phone_update_unit.sh             # the phone app's updates: Update.kt on a plain JVM
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/update.js
+SI_UPDATE_INSTALLED= SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/update.js   # SI from source
+```
+
+Updates reach GitHub and run pkexec, so their checks reach neither. `ghstub.mjs` stands in for GitHub on 127.0.0.1:
+the API's latest release and its downloads, which redirect once as github.com's do, for a made-up release with a
+made-up package it builds with `bsdtar` (a real `.pkg.tar.zst` with a `.PKGINFO`). What it serves is the file
+`scenario` in its folder: the same version, an older or a newer one, a pre-release, a draft, an `-rc` tag, none, the
+hourly limit used up, the wrong checksum, size or package name or version, a download changed on the way, or one that
+redirects to another server it writes down any visit to. Beside it, a stand-in `pkexec` writes down what it was asked
+to run and the sha256 of the file it was handed, and answers as `pkexec.mode` says (installed, the dialog closed, the
+password refused, no polkit agent, pacman failing). `update_unit.mjs` runs `app/update.js` against them with a clock
+it moves by hand: which releases count, how often it asks, which links it follows, every refusal, and a good install
+asking for the restart; and that a phone may read, but not check or install. `phone_update_unit.sh` compiles
+`Update.kt` with `phone_update_check.kt` as `pings_unit.sh` does and checks the same for the phone app against a
+stand-in in the same JVM. `update.js` drives Settings → Updates on the example world through `take.sh`, which starts
+the stand-ins: up to date, Check now, a newer SI (pictures, dark and light), What's new, the refusals, the dialog
+closed, pacman failing, installing and the restart; with `SI_UPDATE_INSTALLED` empty, the row for SI from source.
+`phone.sh` checks the phone's row through `relay.js`, which stands in for Android with a newer app out. What only a
+real system can show (polkit's own dialog, pacman installing, Android's installer) has its steps in
+[phone/README.md](../phone/README.md#updates) and below.
+
+To try a real update on the computer, install the previous release's package, open SI, and use Update in Settings: the
+desktop's polkit dialog should ask for your password, SI should restart on the new version, and `tmux ls` should show
+the same sessions. Cancel the dialog once to see it say so.
 
 ```sh
 node scripts/shots/phones_unit.mjs                # pings on the computer: app/phones.js, no Electron

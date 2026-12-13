@@ -7,8 +7,9 @@
   const token = new URLSearchParams(location.search).get('t') || '';
   const wait = new Map(), on = {};
   let ws = null, seq = 0, live = false, booted = false, info = null, was = null, link = null;
-  // the app's side of pings: whether Android lets SI show them ({"$":"pings"}), for Settings
-  let pings = {};
+  // the app's side of pings: whether Android lets SI show them ({"$":"pings"}), for Settings; and of its own updates
+  // ({"$":"update"}: its version, a newer one if there is, and how an update is going)
+  let pings = {}, update = null;
 
   // bytes (a pasted image) travel as base64
   const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) };
@@ -41,6 +42,11 @@
       topic: async () => { const o = await ipcRenderer.invoke('phone:topic'); return o && !o.error ? { ...o, ...pings } : o },
       allow: () => shell('allow'),
       onPings: cb => { (on['si:pings'] ||= []).push((_e, o) => cb(o)) },
+      // the app's own updates, which the app checks and installs itself (Android asks to confirm)
+      update: {
+        state: () => update, check: () => shell('update', { do: 'check' }), install: () => shell('update', { do: 'install' }), open: () => shell('update', { do: 'open' }),
+        onState: cb => { (on['si:update'] ||= []).push((_e, o) => cb(o)) },
+      },
     };
     si.shell = { open: url => shell('open', { url }), forget: () => shell('forget') };
   }
@@ -115,6 +121,7 @@
       if (m.$ === 'state') return state(m.a || {});
       if (m.$ === 'link') { if (booted) go(m.a.id); else link = m.a.id; return }
       if (m.$ === 'pings') { pings = m.a || {}; emit('si:pings', [pings]); return }
+      if (m.$ === 'update') { update = m.a && typeof m.a === 'object' ? m.a : null; emit('si:update', [update]); return }
       if (m.$) return;
       if ('i' in m) { const f = wait.get(m.i); if (f) { wait.delete(m.i); f(revive(m.r)) } return }
       if (m.e === 'hello') { info = m.a && m.a[0] || {}; live = true; if (!booted) boot(); return }

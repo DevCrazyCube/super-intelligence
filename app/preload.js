@@ -60,6 +60,11 @@ contextBridge.exposeInMainWorld('si', {
     remove: id => inv('phone:remove', id), test: () => inv('phone:test'), ping: id => ipcRenderer.send('phone:ping', id),
     onPaired: cb => ipcRenderer.on('phone:paired', (_e, p) => cb(p)),
   },
+  // updates: whether a newer SI is out, and installing it (app/update.js); a phone may only read
+  update: {
+    get: () => inv('update:get'), check: () => inv('update:check'), install: () => inv('update:install'), open: () => inv('update:open'),
+    onState: cb => ipcRenderer.on('update:state', (_e, s) => cb(s)),
+  },
   // connectors every agent gets, and sessions on a schedule (app/autohost.js)
   conn: {
     list: () => inv('conn:list'), add: (spec, agents) => inv('conn:add', spec, agents), set: (n, ag, on) => inv('conn:set', n, ag, on), remove: n => inv('conn:remove', n),

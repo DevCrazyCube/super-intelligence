@@ -4,7 +4,8 @@
    page's /rpc WebSocket to `si rpc` over SSH. Pairing reads the link the computer showed from a file instead of the
    camera. Everything it keeps (the phone's key, the computer it's paired with) is in STATE. Like the app, it asks the
    computer where pings come from and writes that down (relay> pings <server>/<topic>, or off), and stands in for
-   Android: it says notifications aren't allowed until the page asks to allow them.
+   Android: it says notifications aren't allowed until the page asks to allow them, and that a newer app is out (one
+   after phone/pubspec.yaml's version), whose Update goes as far as Android's dialog to confirm (relay> update …).
 
      UI=phone/assets/ui STATE=<dir> PAIR_LINK=<file> PORT=<port> TOKEN=<secret> node scripts/shots/relay.js
    Test overrides: SSH_HOST and SSH_USER replace the host and user in the pairing link. */
@@ -16,6 +17,11 @@ const PAIRF = path.join(STATE, 'pair.json'), KEY = path.join(STATE, 'id_ed25519'
 fs.mkdirSync(STATE, { recursive: true, mode: 0o700 });
 const log = (...a) => console.log('relay>', ...a);
 let allowed = false;
+// the app's own update, as Android would tell it (Updater.kt): a made-up newer version, never downloaded
+const appV = (fs.readFileSync(path.join(__dirname, '..', '..', 'phone', 'pubspec.yaml'), 'utf8').match(/^version: (\d+)\.(\d+)\.(\d+)/m) || [0, 0, 1, 0]).slice(1).map(Number);
+let update = { current: appV.join('.'), state: 'idle', checked: Date.now(), newer: true, latest: [appV[0], appV[1], appV[2] + 1].join('.'), error: null, progress: null };
+const pages = new Set();
+const updated = o => { update = { ...update, ...o }; for (const p of pages) p({ $: 'update', a: update }) };
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.json': 'application/json' };
 const srv = http.createServer((req, res) => {
@@ -91,6 +97,7 @@ srv.on('upgrade', (req, sock) => {
   // si rpc's first line: SI's hello, or that SI isn't running
   const isDown = l => { try { return JSON.parse(l).e === 'down' } catch { return false } };
   const page = o => { if (o.$ === 'state') console.log('relay> state', o.a.s); c.send(JSON.stringify(o)) };
+  pages.add(page); page({ $: 'update', a: update });
   const stop = () => { clearTimeout(retry); if (ch) { const x = ch; ch = null; x.kill() } };
   function link() {
     stop(); const p = paired(); if (!p) return page({ $: 'state', a: { s: 'unpaired' } });
@@ -131,11 +138,17 @@ srv.on('upgrade', (req, sock) => {
         x.on('exit', () => { let r = {}; try { r = JSON.parse(o) } catch { } if (r.running) link(); else page({ $: 'state', a: { s: 'error', host: p.host, why: r.error || "SI didn't open." } }) });
       } else if (m.$ === 'open') log('open', m.a && m.a.url);
       else if (m.$ === 'allow') { log('allow'); allowed = true; pingState() }
+      else if (m.$ === 'update' && m.a && ['check', 'install', 'open'].includes(m.a.do)) {
+        log('update', m.a.do);
+        if (m.a.do === 'check') updated({ checked: Date.now() });
+        // as Android goes: the download, then its dialog to confirm, where this stops
+        if (m.a.do === 'install' && update.state === 'idle') { updated({ state: 'downloading', progress: 0.4 }); setTimeout(() => updated({ state: 'installing', progress: null, confirm: true }), 600) }
+      }
       return;
     }
     if (ch && up) ch.stdin.write(t + '\n');
   };
-  c.onclose = () => { bye = true; stop() };
+  c.onclose = () => { bye = true; pages.delete(page); stop() };
   link();
 });
 srv.listen(PORT, '127.0.0.1', () => log(`http://127.0.0.1:${PORT}/index.html?t=${TOKEN}`));

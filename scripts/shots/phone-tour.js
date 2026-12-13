@@ -128,10 +128,23 @@ async function cdp(url) {
   await ev(`document.querySelector('#phs [data-a=phallow]').click()`);
   check('Allow asks Android, and once it allows, Settings say this phone shows pings', await until(`/shows a ping when a session needs you, even with SI closed/.test(document.querySelector('#phs').textContent) && !document.querySelector('#phs [data-a=phallow]')`, 6000) && /relay> allow/.test(rl()));
   check('nothing tells the phone to install ntfy', !/ntfy/i.test(await ev(`document.querySelector('#phs').textContent`)));
+  // the app's own update (relay.js stands in for Android, with a newer app out): under This phone, with What's new and
+  // Update, and in the sidebar's version line
+  const upRow = `[...document.querySelectorAll('#phs .set')].find(x=>/SI on your phone/.test(x.querySelector('b')?.textContent||''))`;
+  const upd = await ev(`(()=>{const r=${upRow};return r?{b:r.querySelector('b').textContent,s:r.querySelector('small').textContent,btns:[...r.querySelectorAll('button')].map(x=>x.textContent)}:null})()`);
+  check("the phone's Settings say a newer app is out, with What's new and Update", !!upd && /^SI on your phone \d+\.\d+\.\d+ is out$/.test(upd.b) && /^You have \d+\.\d+\.\d+\. Android asks you to confirm, and this phone stays paired\.$/.test(upd.s) && upd.btns.join() === 'What’s new,Update', upd);
+  check("the sidebar's version line says so too", /· Phone app \d+\.\d+\.\d+ is out$/.test(await ev(`document.querySelector('#sver')?.textContent||''`)), await ev(`document.querySelector('#sver')?.textContent||''`));
   // Settings is a page like the others: every row fits the width, a choice fills it under its row, nothing runs off
   const sl = await ev(`(()=>{const m=document.querySelector('#main'),rows=[...m.querySelectorAll('.set')].filter(r=>r.offsetParent),segs=[...m.querySelectorAll('.set>.seg')];return {rows:rows.length,fit:rows.every(r=>{const b=r.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth}),wide:m.scrollWidth<=m.clientWidth,segs:segs.length,full:segs.every(s=>Math.abs(s.offsetWidth-s.parentElement.offsetWidth)<1),under:segs.every(s=>s.getBoundingClientRect().top>=s.previousElementSibling.getBoundingClientRect().bottom)}})()`);
   check('Settings fits the phone, each choice under its row and the full width', sl.rows >= 4 && sl.fit && sl.wide && sl.segs >= 2 && sl.full && sl.under, sl);
   await ev(`document.querySelector('#phs').scrollIntoView({block:'end'})`); await w(700); await shot('phone-5-settings');
+  // Update: the app downloads it and Android asks to confirm (relay.js stops there); What's new asks the app too
+  await ev(`[...${upRow}.querySelectorAll('button')].find(x=>x.textContent==='What’s new').click()`);
+  await ev(`[...${upRow}.querySelectorAll('button')].find(x=>x.textContent==='Update').click()`);
+  check('Update goes to the app, and Settings follow it to Android’s dialog to confirm', await until(`/Android asks you to confirm it/.test(${upRow}?.textContent||'')`, 6000) && /relay> update install/.test(rl()) && /relay> update open/.test(rl()));
+  // Android doesn't show its dialog to an app in the background: Confirm asks for it again
+  check('while Android waits, Confirm brings its dialog back', await ev(`[...${upRow}.querySelectorAll('button')].map(x=>x.textContent).join()`) === 'Confirm');
+  await w(300); await shot('phone-5-update');
   await ev(`location.hash='home'`); await w(300);
 
   // the views at a small and a large phone's width: Home with SI's conversation behind it (all four links), SI's

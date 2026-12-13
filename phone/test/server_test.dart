@@ -110,6 +110,38 @@ void main() {
     await s3.stop();
   });
 
+  test("the app's own update: the page asks Android, and every page hears how it stands", () async {
+    final asked = <String>[];
+    Map<String, dynamic> st(String s) => {'current': '0.1.4', 'state': s, 'checked': 1, 'newer': true, 'latest': '0.1.5', 'error': null, 'progress': null};
+    final shell = Shell(store: MemStore(), scan: () async => null, paste: () async => null, open: (_) {},
+        update: (m) async { asked.add(m); return st(m == 'install' ? 'downloading' : 'idle'); });
+    final s = LocalServer(asset: (_) async => null, onSocket: shell.attach);
+    await s.start();
+    // asked when the app starts, before any page: the page that comes is told at once
+    await shell.updates('auto');
+    expect(asked, ['auto']);
+    final ws = await WebSocket.connect('ws://127.0.0.1:${s.port}/rpc?t=${s.token}', headers: {'origin': s.origin});
+    final msgs = ws.map((m) => jsonDecode(m as String) as Map<String, dynamic>).asBroadcastStream();
+    expect(await msgs.first, {r'$': 'update', 'a': st('idle')});
+    // Update, Check now and What's new on the page reach Android; anything else from a page doesn't
+    final going = msgs.firstWhere((m) => m[r'$'] == 'update' && m['a']['state'] == 'downloading');
+    for (final d in ['install', 'auto', 'state', 'rm -rf', 'check', 'open']) { ws.add(jsonEncode({r'$': 'update', 'a': {'do': d}})); }
+    ws.add(jsonEncode({r'$': 'update', 'a': 'install'}));
+    expect((await going)['a']['latest'], '0.1.5');
+    await Future.delayed(const Duration(milliseconds: 200));
+    expect(asked, ['auto', 'install', 'check', 'open']);
+    // Android saying how it goes on reaches the page; junk doesn't
+    final next = msgs.firstWhere((m) => m[r'$'] == 'update' && m['a']['state'] == 'installing');
+    shell.updateState('junk');
+    shell.updateState(st('installing'));
+    expect((await next)['a'], st('installing'));
+    // back in front: Android is asked whether it's time to look again
+    await shell.resume();
+    expect(asked.last, 'auto');
+    await ws.close();
+    await s.stop();
+  });
+
   test('pings: Android listens to the topic the computer gives while they are on, and asks once to show them', () async {
     final topics = <String?>[], modes = <String>[];
     final shell = Shell(store: MemStore(), scan: () async => null, paste: () async => null, open: (_) {},

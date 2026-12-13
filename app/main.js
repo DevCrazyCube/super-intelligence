@@ -45,6 +45,35 @@ ipcMain.handle('phone:test', () => phones.ping('main', true));
 ipcMain.handle('phone:topic', () => phones.topic());
 ipcMain.on('phone:ping', (_e, id) => { phones.ping(id).catch(() => { }) });
 app.on('before-quit', () => phones.quit());
+// updates: GitHub's latest release, and installing it with pkexec pacman (app/update.js). Only the installed package
+// updates itself; from source it's git pull. A test run asks only the stand-in at SI_UPDATE_API (without one, nothing),
+// installs only through SI_PKEXEC, and writes down the restart instead of restarting
+const SHOT = !!process.env.SI_SHOT;
+const updates = require('./update')({
+  version: app.getVersion(), installed: __dirname === '/usr/lib/si' || (SHOT && !!process.env.SI_UPDATE_INSTALLED),
+  dir: app.getPath('userData'), cache: process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'),
+  api: SHOT ? process.env.SI_UPDATE_API || null : null, pkexec: SHOT ? process.env.SI_PKEXEC || null : '/usr/bin/pkexec',
+  bsdtar: '/usr/bin/bsdtar', tar: '/usr/bin/tar', run,
+  tell: s => { if (win && !win.isDestroyed()) win.webContents.send('update:state', s) },
+  restart: () => {
+    if (SHOT) { console.log('console> update: restart (a test run stays open)'); return }
+    // the new SI starts once this one has gone; tmux keeps the sessions
+    app.relaunch(); app.quit(); setTimeout(() => app.exit(0), 5000).unref();
+  },
+  log: (...a) => { if (SHOT) console.log('console> update:', ...a) },
+});
+if (!SHOT || process.env.SI_UPDATE_API) app.whenReady().then(() => updates.start(SHOT ? 1000 : 15000));
+app.on('before-quit', () => updates.quit());
+// a phone may read whether there's an update; checking, installing and the release page answer only the window
+const deskOnly = f => async (e, ...a) => e && !e.remote && win && !win.isDestroyed() && e.sender === win.webContents ? f(...a) : { error: 'That can only be done on the computer itself.' };
+ipcMain.handle('update:get', () => updates.state());
+ipcMain.handle('update:check', deskOnly(() => updates.check('now')));
+ipcMain.handle('update:install', deskOnly(() => updates.install()));
+ipcMain.handle('update:open', deskOnly(async () => {
+  const u = updates.page(); if (!u) return { error: 'There’s no newer SI.' };
+  if (SHOT) { console.log('console> update: open', u); return { ok: true, test: true } }
+  await shell.openExternal(u); return { ok: true };
+}));
 const shotZoom = () => process.env.SI_SHOT ? Math.max(1, +process.env.SI_SCALE || 1) : 1;
 function createWindow() {
   win = new BrowserWindow({

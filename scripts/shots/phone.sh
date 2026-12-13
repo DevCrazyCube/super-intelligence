@@ -118,7 +118,7 @@ si() { env -i SI_CTL="$W/ctl.sock" HOME="$W/home" PATH=/usr/bin python3 -I app/s
   echo "== si watch (3 s)"; timeout 3 sh -c "env -i SI_CTL=$W/ctl.sock PATH=/usr/bin python3 -I app/sictl.py watch" | head -c 300; echo
   echo "== si ssh refuses other commands"; env -i SSH_ORIGINAL_COMMAND='cat /etc/passwd' SI_CTL="$W/ctl.sock" PATH=/usr/bin python3 -I app/sictl.py ssh 2>&1 || true
   echo "== si ssh hello"; env -i SSH_ORIGINAL_COMMAND='si hello' SI_CTL="$W/ctl.sock" PATH=/usr/bin python3 -I app/sictl.py ssh
-  echo "== a refused call"; { printf '{"i":1,"c":"fs:open","a":["/etc"]}\n{"i":2,"c":"buddy","a":[true]}\n{"i":3,"c":"which","a":[]}\n'; sleep 2; } | timeout 3 sh -c "env -i SI_CTL=$W/ctl.sock PATH=/usr/bin python3 -I app/sictl.py rpc" | python3 -c 'import json,sys
+  echo "== a refused call"; { printf '{"i":1,"c":"fs:open","a":["/etc"]}\n{"i":2,"c":"buddy","a":[true]}\n{"i":3,"c":"which","a":[]}\n{"i":4,"c":"update:install","a":[]}\n{"i":5,"c":"update:check","a":[]}\n{"i":6,"c":"update:get","a":[]}\n'; sleep 2; } | timeout 3 sh -c "env -i SI_CTL=$W/ctl.sock PATH=/usr/bin python3 -I app/sictl.py rpc" | python3 -c 'import json,sys
 for l in sys.stdin:
     m=json.loads(l)
     if "i" in m: print(m["i"], json.dumps(m["r"])[:90])'

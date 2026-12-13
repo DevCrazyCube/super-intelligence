@@ -9,6 +9,9 @@
 # for checking what lasts across a restart. SI_SHOTS_DURING=<script> runs that script alongside SI, with the
 # temporary folder as its argument (ai_check.py looks at the running sessions from outside SI).
 #
+# GitHub is a stand-in too (ghstub.mjs, reached through SI_UPDATE_API), serving a made-up release, with a stand-in
+# pkexec (SI_PKEXEC) that runs nothing; SI counts as installed from the package (SI_UPDATE_INSTALLED, default 1; set it
+# empty for SI from source).
 # The AI providers and model servers are stand-ins too (aistub.py), reached through SI_AI_STUB; the only keys are
 # made up, and SI_TEST_KEY_SHA256 lets the stand-in agents tell them apart without writing them down. Electron has no
 # keyring here, so it keeps keys as plain text (0600), as on a desktop without one; SI_SHOTS_KEYRING=1 gives it a
@@ -18,14 +21,17 @@ set -eu
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
 W=$(mktemp -d "${TMPDIR:-/tmp}/si-shots.XXXXXX")
-STUB_PID= DUR_PID=
-trap 'tmx kill-server 2>/dev/null || true; for p in $STUB_PID $DUR_PID; do kill "$p" 2>/dev/null || true; done; sleep 1; rm -rf "$W" 2>/dev/null || { sleep 2; rm -rf "$W"; }' EXIT
+STUB_PID= DUR_PID= GH_PID=
+trap 'tmx kill-server 2>/dev/null || true; for p in $STUB_PID $DUR_PID $GH_PID; do kill "$p" 2>/dev/null || true; done; sleep 1; rm -rf "$W" 2>/dev/null || { sleep 2; rm -rf "$W"; }' EXIT
 python3 scripts/build.py app >/dev/null
 python3 scripts/shots/world.py "$W" ${SI_WORLD:-} >/dev/null
 mkdir -p "$W/tmux" "$W/shots" "$W/stub"
 python3 -I scripts/shots/aistub.py "$W/stub" & STUB_PID=$!
 for _ in $(seq 50); do [ -s "$W/stub/stub.port" ] && break; sleep 0.1; done
 STUB="http://127.0.0.1:$(cat "$W/stub/stub.port")"
+node scripts/shots/ghstub.mjs "$W/gh" & GH_PID=$!
+for _ in $(seq 100); do [ -s "$W/gh/port" ] && break; sleep 0.1; done
+GH="http://127.0.0.1:$(cat "$W/gh/port")"
 KEYS=$(for k in sk-test-si-0000 sk-test-si-4f2a sk-test-si-bad1; do printf '%s' "$k" | sha256sum | cut -c1-64; done | paste -sd,)
 
 # a tmux server of its own, with the made-up home; tmux falls back to your real server if its folder is missing
@@ -68,7 +74,7 @@ launch() { env -i HOME="$W/home" USER=sam PATH="$W/bin:/usr/bin" SHELL=/bin/bash
   SI_SHOT="$W/last.png" SI_SHOT_DIR="$W/shots" SI_SHOT_GLASS=1 SI_SHOT_HOST=workstation SI_SCALE="$S" SI_SIZE="$SZ" \
   SI_FPS="${SI_FPS:-15}" SI_TEST="$1" SI_CALLS="$W/calls.jsonl" SI_SYSTEMCTL="$W/bin/systemctl" SI_UNIT_DIR="$W/units" \
   SI_NOTIFY_LOG="$W/notify.jsonl" SI_NOTIFY_SEND="$W/bin/notify-send" SI_RUN_SETTLE=1 SI_RUN_WAIT=90 \
-  SI_AI_STUB="$STUB" SI_AI_RUN="$W/run" \
+  SI_AI_STUB="$STUB" SI_AI_RUN="$W/run" SI_UPDATE_API="$GH" SI_PKEXEC="$W/gh/pkexec" SI_UPDATE_INSTALLED="${SI_UPDATE_INSTALLED-1}" \
   SI_OS_RELEASE="$W/os-release" SI_TOOLS_PATH="$W/tools:$W/bin" SI_SIGNED_OUT="${SI_SIGNED_OUT:-}" XDG_CURRENT_DESKTOP=Hyprland \
   $KR /usr/lib/electron42/electron --ozone-platform=wayland --lang=en-US $KS app 2>&1 | grep -E '^(SI_TEST>|console>)' || true; }
 if [ -n "${SI_SHOTS_DURING:-}" ]; then python3 -I "$SI_SHOTS_DURING" "$W" & DUR_PID=$!; fi
