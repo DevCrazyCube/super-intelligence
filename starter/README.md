@@ -12,12 +12,17 @@ Installing never replaces anything: an `AGENTS.md` or a skill you already have, 
 and only what SI added is linked. The app carries this folder as `app/starter/` (`scripts/build.py` copies it there);
 `app/setup.js` installs it.
 
+A skill added to the pack later (`LATER` in `app/setup.js`, now `ask-another-agent`) reaches people who looked around
+before it existed: it goes in once, the first time SI starts after the update, the same way and never over a skill of
+the same name. Delete it and it stays deleted.
+
 | Skill | For |
 | --- | --- |
 | `work-end-to-end` | A task from request to a checked, reported result |
 | `debugging` | Finding the real cause before fixing it |
 | `git-worktrees` | Branches, worktrees and commits when several agents share a repository |
 | `pick-up-work` | Carrying on where another agent or session stopped |
+| `ask-another-agent` | Asking another agent in SI a question, when it helps, and answering one |
 | `agent-progress-log` | An append-only progress log that parallel sessions don't conflict on |
 | `laptop-safe` | Heavy jobs without freezing the machine |
 | `security-principles` | Secure defaults and review checklists for any app |

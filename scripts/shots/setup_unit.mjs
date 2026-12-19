@@ -154,6 +154,60 @@ ok('install-only-what-is-there', I.wired.codex === null && I.wired.gemini === nu
 const S3 = Setup.create({ HOME: H2, run, which, starter: path.join(T, 'no-starter'), env });
 ok('install-no-pack', !!(await S3.install()).error);
 
+/* a skill that came to the pack after the first look (LATER): once, as SI starts, never over a skill of the same name,
+   and not again after you delete it */
+const NEW = 'ask-another-agent';
+ok('later-in-the-pack', (Setup.LATER || []).includes(NEW) && fs.existsSync(path.join(starter, 'skills', NEW, 'SKILL.md')), Setup.LATER);
+ok('update-offer', typeof S.offer === 'function');
+if (typeof S.offer === 'function') {
+  const home = k => { const h = path.join(T, 'upd-' + k); fs.mkdirSync(path.join(h, '.claude'), { recursive: true }); fs.mkdirSync(path.join(h, '.codex'), { recursive: true }); return h };
+  const mk = h => Setup.create({ HOME: h, run, which: async c => c === 'claude' || c === 'codex', starter, env: { ...env, HOME: h } });
+  const stOf = h => { try { return JSON.parse(fs.readFileSync(path.join(h, '.agents/si/setup/state.json'), 'utf8')) } catch { return null } };
+  const putIn = (h, p, t) => { const f = path.join(h, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t) };
+  const skill = h => path.join(h, '.agents/skills', NEW);
+  const links = h => ['.claude/skills', '.codex/skills'].map(d => { try { return fs.readlinkSync(path.join(h, d, NEW)) } catch { return null } });
+  // an SI that took its first look before the skill existed
+  const h1 = home('older'); putIn(h1, '.agents/si/setup/state.json', JSON.stringify({ v: 1, choice: 'look', starter: true, sent: true }));
+  putIn(h1, '.agents/skills/pick-up-work/SKILL.md', 'one of the pack');
+  let o = await mk(h1).offer();
+  ok('update-adds-once', JSON.stringify(o.added) === JSON.stringify([NEW]) && fs.readFileSync(path.join(skill(h1), 'SKILL.md'), 'utf8') === fs.readFileSync(path.join(starter, 'skills', NEW, 'SKILL.md'), 'utf8'), o);
+  ok('update-links', links(h1).every(l => l === skill(h1)) && o.linked.claude === 1 && o.linked.codex === 1, [links(h1), o.linked]);
+  ok('update-recorded', (stOf(h1).offered || []).includes(NEW) && stOf(h1).choice === 'look' && stOf(h1).sent === true, stOf(h1));
+  ok('update-leaves-the-rest', !fs.existsSync(path.join(h1, '.agents/skills/cold-read')) && fs.readFileSync(path.join(h1, '.agents/skills/pick-up-work/SKILL.md'), 'utf8') === 'one of the pack');
+  o = await mk(h1).offer();
+  ok('update-not-twice', o.added.length === 0 && o.kept.length === 0, o);
+  fs.rmSync(skill(h1), { recursive: true }); for (const d of ['.claude/skills', '.codex/skills']) fs.rmSync(path.join(h1, d, NEW));
+  o = await mk(h1).offer();
+  ok('update-deleted-stays-deleted', o.added.length === 0 && !fs.existsSync(skill(h1)) && links(h1).every(l => l === null), o);
+  // a skill of your own by that name
+  const h2 = home('own'); putIn(h2, '.agents/si/setup/state.json', JSON.stringify({ v: 1, choice: 'later' }));
+  putIn(h2, `.agents/skills/${NEW}/SKILL.md`, 'my own'); fs.mkdirSync(path.join(h2, '.claude/skills'), { recursive: true }); fs.symlinkSync('/nowhere', path.join(h2, '.claude/skills', NEW));
+  o = await mk(h2).offer();
+  ok('update-never-over-yours', o.added.length === 0 && o.kept.join() === NEW && fs.readFileSync(path.join(skill(h2), 'SKILL.md'), 'utf8') === 'my own' && fs.readlinkSync(path.join(h2, '.claude/skills', NEW)) === '/nowhere' && !fs.existsSync(path.join(h2, '.codex/skills', NEW)), [o, links(h2)]);
+  ok('update-yours-recorded', (stOf(h2).offered || []).includes(NEW));
+  // notes from before SI had a first look: an existing install too
+  const h3 = home('notes'); putIn(h3, '.agents/si/memory/you.md', '# You\n\n- Uses Arch\n');
+  o = await mk(h3).offer();
+  ok('update-notes-no-record', o.added.join() === NEW && stOf(h3).offered.includes(NEW), o);
+  // a new computer: the first look offers the pack, with the skill in it, and the update offers nothing
+  const h4 = home('fresh');
+  o = await mk(h4).offer();
+  ok('fresh-waits-for-first-look', o.added.length === 0 && !fs.existsSync(skill(h4)) && stOf(h4) === null, o);
+  await mk(h4).record({ choice: 'offer' });
+  ok('first-look-counts-as-offered', (stOf(h4).offered || []).includes(NEW), stOf(h4));
+  await mk(h4).record({ choice: 'later' });
+  o = await mk(h4).offer();
+  ok('not-now-means-not', o.added.length === 0 && !fs.existsSync(skill(h4)), o);
+  const pack = (await mk(h4).state()).starter;
+  ok('first-look-pack-has-it', pack.add.includes(NEW), pack);
+  const I4 = await mk(h4).install();
+  ok('look-around-adds-it', I4.skills.includes(NEW) && links(h4).every(l => l === skill(h4)), I4);
+  // an older SI's first look still asking: the pack it offers comes first
+  const h5 = home('asking'); putIn(h5, '.agents/si/setup/state.json', JSON.stringify({ v: 1, choice: 'offer' }));
+  o = await mk(h5).offer();
+  ok('open-question-waits', o.added.length === 0 && !fs.existsSync(skill(h5)) && !(stOf(h5).offered || []).length, o);
+}
+
 /* signed in or not: what Claude Code's own auth status says */
 const fake = (out, code = 0) => async () => ({ code, out, err: '' });
 const A = o => Setup.create({ HOME, run: o.run, which: async c => o.has !== false, starter, env });

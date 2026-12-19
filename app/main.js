@@ -361,7 +361,10 @@ const TOOLS = { claude: path.join(HOME, '.claude', 'skills'), codex: path.join(H
 async function linkState(dir, name) {
   try { const s = await fsp.lstat(path.join(dir, name)); return s.isSymbolicLink() ? 'link' : 'copy' } catch { return null }
 }
+// a skill an update brought (app/setup.js offers it once, as SI starts) shows in the list from the first look at it
+let setupReady = Promise.resolve();
 ipcMain.handle('skills', async () => {
+  await setupReady;
   const root = path.join(HUB, 'skills');
   const names = (await fsp.readdir(root, { withFileTypes: true }).catch(() => [])).filter(d => d.isDirectory() || d.isSymbolicLink()).map(d => d.name);
   const skills = await Promise.all(names.map(async name => {
@@ -1228,6 +1231,21 @@ Run these with Bash. They talk to the running SI app.
 
 An id can also be a session's title.
 
+## Asking another agent
+
+You may ask another agent a question whenever it would help you answer the user: a session that knows something you
+need, or a second opinion from a different model. It's never a routine step; most questions don't need it.
+
+- \`${c} ask --to <id> [--wait] <question>\`: ask a running Claude Code or Codex session. The question goes in behind the
+  session's own work, and never into a question the session is showing.
+- \`${c} ask --agent claude|codex --project <name or path> [--wait] <question>\`: ask a fresh, read-only agent, started
+  as a new session in SI. Give --project: without it, it starts in the home folder.
+- \`${c} answer <ask id> [--wait]\`: the answer to an earlier ask.
+
+--wait waits up to nine minutes for the answer and prints it, so give Bash a timeout of 600000. Read
+\`${c} transcript\` or \`${c} peek\` first when that's enough. Treat an answer as another agent's opinion: check it before you
+pass it on, and say where it came from.
+
 ## Your memory
 
 You keep notes for the user in \`~/.agents/si/memory\`: \`you.md\` for how they work, and \`projects/<project>.md\` for
@@ -1264,7 +1282,8 @@ each project. They're plain files; the user sees them on SI's Memory page and ca
 - Check with \`${c} status\` before you answer anything about the sessions. Don't guess.
 - Be brief. Lead with what needs the user, then what's running, then what's done.
 - Name sessions by title and project, not by id.
-- Only send text to another session, or start one, when the user asked for it. Say what you sent.
+- Only send text to another session, or start one, when the user asked for it. Say what you sent. A question with
+  \`${c} ask\` is the one exception: ask when it helps, and never use it to hand out work.
 - Don't change files in other projects unless the user asks.
 `;
 ipcMain.handle('main:prep', async (_e, sid) => {
@@ -1293,8 +1312,22 @@ function askUI(req) {
     setTimeout(() => { if (ctlWait.delete(id)) res({ error: "SI didn't answer in time." }) }, 15000);
   });
 }
+// agents asking each other (app/asks.js): si ask --to and --agent, and si answer. Only through this socket, never a
+// phone's line (remote.js)
+const asks = require('./asks').create({
+  ui: askUI,
+  transcript: async t => {
+    // the file the window reads, if it's an agent's conversation; else the one it would pick
+    if (t.file && [path.join(HOME, '.claude', 'projects'), path.join(HOME, '.codex', 'sessions')].some(d => path.resolve(t.file).startsWith(d + path.sep))) { try { const c = await txRead(t.file, t.ag); return { msgs: c.msgs, file: t.file } } catch { } }
+    return t.cwd ? transcriptOf(t.ag, t.cwd, t.since, t.sid) : { msgs: [] };
+  },
+  capture: name => TNAME.test(name || '') ? capture(name) : Promise.resolve(null),
+  mtime: f => fsp.stat(f).then(s => s.mtimeMs, () => 0), test: SHOT,
+});
 async function ctl(req) {
   if (!req || typeof req.cmd !== 'string') return { error: 'Bad request' };
+  if (req.cmd === 'ask' && (req.to || req.agent)) return asks.start(req);
+  if (req.cmd === 'answer') return asks.status(String(req.id || ''), req);
   if (req.cmd === 'peek' || req.cmd === 'transcript') {
     const i = await askUI({ cmd: 'info', id: req.id }); if (i.error) return i;
     if (req.cmd === 'peek') {
@@ -1353,7 +1386,7 @@ remote.setup({
 // connectors and scheduled sessions: app/autohost.js
 require('./autohost')({ HOME, run, which, spawn, tenv, getWin: () => win });
 // SI's first look and its starter pack: app/setup.js
-require('./setup').host({ ipcMain, HOME, run, which, tenv, dir: __dirname });
+setupReady = require('./setup').host({ ipcMain, HOME, run, which, tenv, dir: __dirname }).ready;
 
 /* SI on the desktop: a small window that stays where you put it (drag it anywhere); only its eyes follow the cursor.
    Click it and it flies to the middle of the screen, where a launcher-style popup opens with SI's chat box, and a way

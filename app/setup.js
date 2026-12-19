@@ -9,6 +9,10 @@
 // and a set of general skills. Installing never replaces a file or skill of the same name, and links only what it
 // added into Claude Code's and Codex's skill folders.
 //
+// A skill that came to the pack later (LATER) reaches an SI that took its first look before it: the first time SI
+// starts after the update, it goes in the same way, once (offer). The state keeps that it was offered, so a skill you
+// delete stays deleted. An SI whose first look came after it offers it with the pack instead, and only there.
+//
 // Some places are never listed, read or handed to the AI, whatever else is going on: NEVER below. The same list goes
 // into SI's agent's own settings as Read deny rules (denyRules), so it can't open them in any conversation either.
 //
@@ -111,6 +115,8 @@ const LOOK = {
 const LIMITS = { seconds: 10, dirs: 6000, entries: 200000, projects: 100, notes: 60, gitProjects: 60, projectFiles: 2000, projectDirs: 300, perDir: 3000 };
 
 const STARTER_LINE = { mark: /<!-- si:agents\b/ };
+// skills added to the starter pack after its first release, offered once to installs that had it already
+const LATER = ['ask-another-agent'];
 const day = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
 const exists = p => fsp.lstat(p).then(() => true, () => false);
 
@@ -125,7 +131,8 @@ function create({ HOME, run, which, starter, env = process.env }) {
 
   async function readState() { try { return JSON.parse(await fsp.readFile(STATEF, 'utf8')) } catch { return null } }
   async function writeState(o) {
-    const cur = (await readState()) || { v: 1 }, next = { ...cur, ...o, v: 1 };
+    // the first look on this version offers the whole pack: the later skills come with it, or not at all
+    const cur = (await readState()) || { v: 1, offered: LATER.slice() }, next = { ...cur, ...o, v: 1 };
     await fsp.mkdir(DIR, { recursive: true, mode: 0o700 });
     const tmp = STATEF + '.' + process.pid + '.tmp'; await fsp.writeFile(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 }); await fsp.rename(tmp, STATEF);
     return next;
@@ -173,6 +180,17 @@ function create({ HOME, run, which, starter, env = process.env }) {
     await fsp.writeFile(f, t.replace(/\n*$/, t.trim() ? '\n\n' : '') + (tool === 'claude' ? LINE.claude : LINE.other) + '\n');
     return 'added';
   }
+  // the way Link missing skills does it, for the skills just added and nothing else
+  async function linkNew(names) {
+    const linked = {};
+    for (const [t, dir] of Object.entries(TOOLS)) {
+      if (!(await which(t)) && !(await exists(path.dirname(dir)))) continue;
+      let n = 0;
+      for (const name of names) { await fsp.mkdir(dir, { recursive: true }); if (!(await linkState(dir, name))) { await fsp.symlink(path.join(HUB, 'skills', name), path.join(dir, name)); n++ } }
+      linked[t] = n;
+    }
+    return linked;
+  }
   async function install() {
     const L = await starterList(); if (!L.dir) return { error: "SI's starter pack isn't in this copy of SI." };
     const out = { agents: null, skills: [], kept: [], linked: {}, wired: {} };
@@ -188,15 +206,30 @@ function create({ HOME, run, which, starter, env = process.env }) {
       await fsp.cp(path.join(L.dir, 'skills', name), dst, { recursive: true, errorOnExist: true, force: false });
       out.skills.push(name);
     }
-    // the way Link missing skills does it, for the skills this added and nothing else
-    for (const [t, dir] of Object.entries(TOOLS)) {
-      if (!(await which(t)) && !(await exists(path.dirname(dir)))) continue;
-      let n = 0;
-      for (const name of out.skills) { await fsp.mkdir(dir, { recursive: true }); if (!(await linkState(dir, name))) { await fsp.symlink(path.join(HUB, 'skills', name), path.join(dir, name)); n++ } }
-      out.linked[t] = n;
-    }
+    out.linked = await linkNew(out.skills);
     // only once there's a shared AGENTS.md to point at
     if (await exists(path.join(HUB, 'AGENTS.md'))) for (const t of Object.keys(AGFILE)) { try { out.wired[t] = await wire(t) } catch (e) { out.wired[t] = 'failed' } }
+    return out;
+  }
+  /* the skills that came to the pack after this SI's first look, each once, as SI starts. Not before a first look (the
+     pack offered there has them), nor while an older SI's first look is still asking. Never over a skill of the same
+     name */
+  async function offer() {
+    const L = await starterList(); if (!L.dir) return { added: [], kept: [], linked: {} };
+    const rec = await readState(), was = new Set((rec && rec.offered) || []);
+    const todo = LATER.filter(n => L.skills.includes(n) && !was.has(n));
+    if (!todo.length) return { added: [], kept: [], linked: {} };
+    if ((!rec && !(await hasNotes())) || (rec && rec.choice === 'offer')) return { added: [], kept: [], linked: {}, later: true };
+    const out = { added: [], kept: [], linked: {} };
+    await fsp.mkdir(path.join(HUB, 'skills'), { recursive: true });
+    for (const name of todo) {
+      const dst = path.join(HUB, 'skills', name);
+      if (await exists(dst)) { out.kept.push(name); continue }
+      await fsp.cp(path.join(L.dir, 'skills', name), dst, { recursive: true, errorOnExist: true, force: false });
+      out.added.push(name);
+    }
+    out.linked = await linkNew(out.added);
+    await writeState({ offered: [...was, ...todo] });
     return out;
   }
 
@@ -373,7 +406,7 @@ function create({ HOME, run, which, starter, env = process.env }) {
     const rec = await readState();
     return { first: !rec && !(await hasNotes()), record: rec, starter: await starterState(), inventory: (await exists(INV)) ? INV : null, head: HEAD };
   }
-  return { state, record: writeState, install, scan, summary, aiState, prompt, HEAD, denyRules, paths: { DIR, STATEF, INV }, wire };
+  return { state, record: writeState, install, offer, scan, summary, aiState, prompt, HEAD, denyRules, paths: { DIR, STATEF, INV }, wire };
 }
 
 // the window's calls; main.js passes what it has
@@ -394,7 +427,9 @@ function host({ ipcMain, HOME, run, which, tenv, dir }) {
   const osRelease = process.env.SI_SHOT ? process.env.SI_OS_RELEASE : undefined;
   ipcMain.handle('setup:scan', async () => { try { const inv = await S.scan({ osRelease }); return { ...S.summary(inv), file: S.paths.INV, prompt: S.prompt() } } catch (e) { return { error: e.message } } });
   ipcMain.handle('setup:ai', () => S.aiState().catch(() => ({ ok: true })));
+  // a skill an update brought, as SI starts (offer); the Skills page waits for it
+  S.ready = S.offer().catch(e => ({ error: e.message }));
   return S;
 }
 
-module.exports = { create, host, NEVER, denyRules, neverName, SECRETISH };
+module.exports = { create, host, NEVER, LATER, denyRules, neverName, SECRETISH };

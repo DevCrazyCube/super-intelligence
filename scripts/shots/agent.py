@@ -327,11 +327,18 @@ class Tui:
     Codex is the same without the queue log: its transcript only has the messages it took in.
     What it does is set in .standin.json in its folder: slow (seconds to start), turns (seconds each turn takes, in
     order, the last one repeating), step (seconds between steps), absorb (take the queue in mid-turn, default yes),
-    deaf (every key is lost), and do: [{n, busy: seconds} | {n, ask: 1}], each run once, when its n is new. What
-    happened goes to .standin.log beside it, a JSON line per event, for the checks to read."""
+    deaf (every key is lost), and do: [{n, busy: seconds} | {n, ask: 1 or 'plan'} | {n, si: [args], env: {}}], each run once,
+    when its n is new; with for: <SI_SESSION>, only by that session (several can share a folder). si runs the si
+    command in a turn, as an agent's Bash would (asking another agent: scripts/shots/ask.js), and the turn's reply is
+    what it printed. A question from another agent (the framing line app/asks.js writes) is answered "Answer to “…”."
+    What happened goes to .standin.log beside it, a JSON line per event, for the checks to read."""
     OPTS = ['Yes', "Yes, and don't ask again for rm commands in this folder", 'No, and tell Claude what to do differently (esc)']
+    # Claude Code in plan mode, asking to leave it (ExitPlanMode)
+    PLAN = ['Yes, and auto-accept edits', 'Yes, and manually approve edits', 'No, keep planning']
     SWALLOW = 0.4
     VALUED = {'--session-id', '--resume', '-r', '--add-dir', '--model', '--permission-mode', '--settings', '--mcp-config', '--append-system-prompt'}
+    CVALUED = {'--sandbox', '-s', '--model', '-m', '-c', '--config', '--profile', '-p', '--ask-for-approval', '-a', '--cd', '-C', '-i', '--image'}
+    ASKED = '[Question from another agent'
 
     def __init__(self, name, args):
         self.name, self.cwd, self.me = name, os.getcwd(), os.environ.get('SI_SESSION', '')
@@ -341,6 +348,7 @@ class Tui:
         self.ran = max([d.get('n', 0) for d in self.o.get('do', [])] or [0])  # what was asked before it started is done
         self.inp, self.pastes, self.npaste, self.burst, self.pasting, self.pbuf = '', {}, 0, 0.0, False, b''
         self.queue, self.hist, self.turn, self.menu, self.nturn, self.k, self.prompt = [], [], None, None, 0, 0, None
+        self.jobs = []
         if name == 'claude':
             sid, words, skip = None, [], False
             for i, a in enumerate(args):
@@ -354,6 +362,15 @@ class Tui:
             self.path = os.path.join(os.path.expanduser('~/.claude/projects'), re.sub(r'[^a-zA-Z0-9]', '-', self.cwd), self.sid + '.jsonl')
             self.prompt = ' '.join(words) or None
         else:
+            # codex [options] [PROMPT]: the prompt is its first message; codex [options] resume <id> picks one up
+            while len(args) > 1 and args[0] in self.CVALUED: args = args[2:]
+            if args[:1] != ['resume']:
+                words, skip = [], False
+                for a in args:
+                    if skip: skip = False; continue
+                    if a in self.CVALUED: skip = True
+                    elif not a.startswith('-'): words.append(a)
+                self.prompt = ' '.join(words) or None
             self.sid, self.path = (args[1], None) if args[:1] == ['resume'] and len(args) > 1 else (None, None)
             for root, _, files in os.walk(os.path.expanduser('~/.codex/sessions')) if self.sid else ():
                 for f in files:
@@ -427,8 +444,13 @@ class Tui:
             self.queue = []
 
     def finish(self):
-        about, self.turn = self.turn['about'], None
-        say = f'Done with “{about.splitlines()[0][:48]}”.' if about else 'Done.'
+        turn, self.turn = self.turn, None
+        about = turn['about']
+        if turn.get('say') is not None: say = turn['say']
+        elif about.startswith(self.ASKED) and '\n' in about:
+            head, q = about.split('\n', 1)
+            say = f'Answer to “{q.strip().splitlines()[0][:60]}”.'; self.log('asked', frame=head, q=q)
+        else: say = f'Done with “{about.splitlines()[0][:48]}”.' if about else 'Done.'
         self.put(self.row('assistant', [{'type': 'text', 'text': say}] if self.name == 'claude' else say))
         self.hist += ['● ' + say, '']; self.log('reply', text=say)
         if self.queue:
@@ -443,11 +465,13 @@ class Tui:
             self.qop('popAll', j); self.log('popAll', text=j)
             self.inp = j + ('\n' + self.inp if self.inp else '')
 
-    def ask(self):
+    def ask(self, kind=1):
+        if kind == 'plan': self.menu = {'cur': 0, 'plan': True}; self.log('plan-menu'); return
         if not self.turn: self.begin('Clear the build folder', 30)
         self.menu = {'cur': 0}; self.log('menu')
 
     def pick(self, i):
+        if self.menu.get('plan'): self.menu = None; self.log(['plan-auto', 'plan-manual', 'plan-keep'][i]); return
         self.menu = None; self.log(['approved', 'approved-always', 'denied'][i], opt=i + 1)
         if i < 2:
             self.tool('rm -rf build', 'Clear the build folder')
@@ -526,13 +550,39 @@ class Tui:
         for d in self.o.get('do', []):
             if d.get('n', 0) <= self.ran: continue
             self.ran = d['n']
+            if d.get('for') and d['for'] != self.me: continue
+            if d.get('si'): self.si(d)
             if d.get('busy'):
                 if self.turn: self.turn['end'] = max(self.turn['end'], time.time() + d['busy'])
                 else:
                     if self.name == 'claude': self.put(self.row('user', '<task-notification>\n<summary>A background task finished</summary>\n</task-notification>'))
                     self.begin('', d['busy'])
                 self.log('busy', s=d['busy'])
-            if d.get('ask'): self.ask()
+            if d.get('ask'): self.ask(d['ask'])
+
+    # the si command, run the way an agent's Bash tool runs it: the turn lasts until it's done, and says what it printed
+    def si(self, d):
+        args = [str(a) for a in d['si']]
+        cmd = 'si ' + ' '.join(shlex.quote(a) for a in args)
+        if not self.turn: self.begin(cmd, 3600)
+        self.turn['end'] = self.turn['next'] = float('inf')
+        self.tool(cmd, 'Ask another agent' if args[:1] == ['ask'] else 'Run si')
+        job, env = {'args': args, 'res': None}, {**os.environ, **{k: str(v) for k, v in (d.get('env') or {}).items()}}
+        def go():
+            try: job['res'] = subprocess.run([sys.executable, '-I', SICTL, *args], capture_output=True, text=True, env=env, cwd=self.cwd, timeout=900)
+            except Exception as e: job['res'] = subprocess.CompletedProcess(args, 1, '', str(e))
+        threading.Thread(target=go, daemon=True).start()
+        self.jobs.append(job); self.log('si-start', args=args)
+
+    def si_done(self):
+        for job in [j for j in self.jobs if j['res'] is not None]:
+            self.jobs.remove(job); r = job['res']
+            self.log('si', args=job['args'], code=r.returncode, out=r.stdout, err=r.stderr)
+            if self.turn:
+                self.turn['say'] = (r.stdout.strip() or r.stderr.strip() or 'Done.')
+                if not self.jobs: self.turn['end'] = time.time(); self.turn['next'] = time.time() + float(self.o.get('step', 2.5))
+            return True
+        return False
 
     def draw(self):
         try: w, h = os.get_terminal_size(sys.stdout.fileno())
@@ -541,7 +591,10 @@ class Tui:
         if self.turn:
             mid = [f'✻ Working… ({int(time.time() - self.turn["start"])}s · esc to interrupt)']
             mid += [('  ⎿ ' if self.name == 'claude' else '  ↳ ') + q.split('\n')[0] for q in self.queue] + ['']
-        if self.menu:
+        if self.menu and self.menu.get('plan'):
+            low = ['─' * (w - 1), ' Ready to code?', '', ' Here is Claude\'s plan:', '   Answer the question; change nothing.', '', ' Would you like to proceed?']
+            low += [(' ❯ ' if i == self.menu['cur'] else '   ') + f'{i + 1}. {o}' for i, o in enumerate(self.PLAN)] + ['']
+        elif self.menu:
             low = ['─' * (w - 1), ' Bash command', '', '   rm -rf build', '   Clear the build folder', '', ' Do you want to proceed?']
             low += [(' ❯ ' if i == self.menu['cur'] else '   ') + f'{i + 1}. {o}' for i, o in enumerate(self.OPTS)] + ['', ' Esc to cancel']
         else:
@@ -575,6 +628,7 @@ class Tui:
                 if now - seen > 0.25:
                     seen = now
                     if self.read_ctl(): self.commands(); change = True
+                if self.jobs and self.si_done(): change = True
                 if self.turn:
                     if self.menu: self.turn['end'] += now - lt; self.turn['next'] += now - lt
                     elif now >= self.turn['end']: self.finish(); change = True

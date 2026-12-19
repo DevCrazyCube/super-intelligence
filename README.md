@@ -283,8 +283,9 @@ of SI, not left to the AI, and the same places are closed to SI's agent in its s
 **The starter pack**, ticked unless you untick it, adds an `AGENTS.md` of working rules and a set of general skills to
 `~/.agents`: working a task through, debugging, git worktrees, security, design, research and more. It points Claude
 Code, Codex and Gemini CLI at the rules, with a marked line in their own instructions or a link where they have none.
-It never replaces a file or skill you already have. The pack is in [`starter/`](starter/), and general skills are
-welcome there.
+It never replaces a file or skill you already have. A skill that joins the pack later, like `ask-another-agent`,
+reaches you once with the update, the same way; delete it and it stays deleted. The pack is in
+[`starter/`](starter/), and general skills are welcome there.
 
 ## Memory
 
@@ -455,6 +456,9 @@ si open <id>                                     # show it in SI
 si choose <id> 1                                 # answer the question it's asking with option 1
 si notify 'Deploy finished'                      # SI says it on screen
 si ask --wait 'what needs me?'                   # ask SI itself, and print its answer
+si ask --to rorb1 --wait 'which port does the dev server use?'   # ask a running session
+si ask --agent codex --wait 'review the diff in src/'           # ask a fresh, read-only agent
+si answer a1b2c --wait                           # the answer to an earlier ask
 si projects                                      # the projects in your home folder
 si watch                                         # what changes in SI, as JSON lines
 si remember --project myapp 'The tests need --release'   # keep a note; without --project it's about you
@@ -479,6 +483,16 @@ unless you add `--worktree`, and prints the new session's id. An id can also be 
 commands need SI to be open; `remember`, `recall` and `forget` work on the files, so they don't, and `si run` starts
 its session straight in tmux when SI is closed. `si rpc` and `si launch` are the phone's way in. Add `--json` for the
 raw answer.
+
+**Agents can ask each other.** Any agent in SI may ask another one a question when it wants to: a second opinion from
+a different model, help when it's stuck, or something another session knows. It's never a routine step, and the
+starter pack's `ask-another-agent` skill tells agents when it's worth it. `si ask --to` asks a running Claude Code or
+Codex session: the question waits behind its work and never answers a question it's showing you, and its chat shows
+the question as from the session that asked, with a link to it. `si ask --agent` starts a fresh Claude Code (in plan
+mode) or Codex (with a read-only sandbox) in the asker's folder, listed under Sessions as *Asked by* that session; at
+most three run at once, and they can't start helpers of their own. SI refuses an ask to the asking session itself, to
+a shell, and to a session that is waiting on the asker's own answer. `--wait` prints the answer, waiting up to nine
+minutes; after that, `si answer` gets it. A fresh agent uses your plan like any session.
 
 ## How it works
 

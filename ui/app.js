@@ -84,7 +84,13 @@ const onScreen=s=>{const r=R();return r.v==='s'&&(r.g?r.g.ids.includes(s.id):r.s
 const shown=()=>{const r=R();return r.v!=='s'?[]:r.g?r.g.ids.map(i=>SS[i]).filter(Boolean):[r.s]};
 
 /* sidebar */
-const srowH=(s,on)=>`<div class="srow${st.smenu===s.id?' open':''}"><a class="nr${on?' on':''}" href="#session-${s.id}" data-s="${s.id}" draggable="false" title="${AG[s.ag].n} in ${esc(PJ[s.p]?.n)}" aria-keyshortcuts="F2 Delete">${logo(s.ag)}<span class="t">${esc(s.t)}</span>${stDot(s)}</a><button type="button" class="ib sm" data-a="smenu" data-s="${s.id}" aria-label="Rename or delete ${esc(s.t)}" aria-haspopup="menu" aria-expanded="${st.smenu===s.id}">${ic('dots')}</button></div>`;
+/* a helper: a fresh agent another agent started to ask it something (app/asks.js). It says who asked, in the list and
+   in its header, and stays in the list like any session */
+const askedT=s=>{const a=s.askedBy;return !a?'':a.id?`Asked by ${SS[a.id]?.t||a.t||'another session'}`:'Asked from a terminal'};
+const askedH=s=>{const a=s.askedBy;if(!a)return '';if(!a.id||!SS[a.id])return esc(askedT(s));return `Asked by <a href="#${a.id==='main'?'home':'session-'+a.id}">${esc(SS[a.id].t)}</a>`};
+// a question from another agent in a chat: the question, and who asked under it (ui/ask.js)
+const askFrom=a=>a.id&&SS[a.id]?`From <a href="#${a.id==='main'?'home':'session-'+a.id}">${esc(SS[a.id].t)}</a>`:a.id?`From ${esc(a.title||'another session')}`:'From a terminal';
+const srowH=(s,on)=>`<div class="srow${st.smenu===s.id?' open':''}"><a class="nr${on?' on':''}${s.askedBy?' two':''}" href="#session-${s.id}" data-s="${s.id}" draggable="false" title="${AG[s.ag].n} in ${esc(PJ[s.p]?.n)}${s.askedBy?`. ${esc(askedT(s))}`:''}" aria-keyshortcuts="F2 Delete">${logo(s.ag)}<span class="t">${esc(s.t)}${s.askedBy?`<small>${esc(askedT(s))}</small>`:''}</span>${stDot(s)}</a><button type="button" class="ib sm" data-a="smenu" data-s="${s.id}" aria-label="Rename or delete ${esc(s.t)}" aria-haspopup="menu" aria-expanded="${st.smenu===s.id}">${ic('dots')}</button></div>`;
 const gname=g=>g.ids.map(i=>SS[i]?.t).filter(Boolean).join(', ');
 // a group shows the state of whichever member matters most: one that needs you, then one at work
 const gtop=g=>{const m=g.ids.map(i=>SS[i]).filter(Boolean);return m.find(needs)||m.find(x=>x.st==='run')||m.find(x=>x.st==='review')||m[0]};
@@ -283,15 +289,28 @@ APP&&APP.onCursor&&APP.onCursor((x,y)=>window.SIM?.cursor(x,y));
 if(APP&&APP.pointerOut){document.documentElement.addEventListener('mouseleave',()=>APP.pointerOut(true));document.documentElement.addEventListener('mouseenter',()=>APP.pointerOut(false))}
 
 /* sictl: what SI (and you) can ask the running app from a terminal */
+// a project's name, or a folder's path: its project, and the folder in it to start in
+async function whereOf(pj){pj=String(pj||'').trim();let p=null,cwd='';
+  if(/^[~/]/.test(pj)){const n=await resolvePath(tilde(absOf(pj)));if(!n||!n.d)return {error:`No folder at ${pj}.`};p=ensureProject(n);if(n!==p.node)cwd=tilde(n.abs||absOf(pj))}
+  else if(pj){const L=pj.toLowerCase();p=P.find(x=>x.n.toLowerCase()===L)||P.find(x=>x.n.toLowerCase().includes(L));if(!p)return {error:`No project called ${pj}. Projects: ${P.map(x=>x.n).join(', ')}.`}}
+  return {p:p||ensureProject(ROOT),cwd}}
 const findS=id=>{id=String(id||'');const l=id.toLowerCase();return SS[id]||S.find(s=>s.tmux===id||s.tmux==='si-'+id||s.t.toLowerCase()===l)||S.find(s=>s.t.toLowerCase().includes(l))};
 APP&&APP.onCtl&&APP.onCtl(async q=>{try{switch(q.cmd){
-  case 'status':return {sessions:S.map(s=>({id:s.id,title:s.t,agent:AG[s.ag].n,project:PJ[s.p]?.n||'',folder:s.cwdAbs?tilde(s.cwdAbs):(s.cwd||PJ[s.p]?.path||''),branch:s.br||'',state:STL[s.st]||s.st,waiting:needs(s)?aside(s):'',ask:s.ask?{q:s.ask.q||'',ctx:s.ask.ctx||'',options:(s.ask.opts||[]).map(o=>o.label)}:null,tmux:s.tmux||'',last:(s.lines||[]).slice(-1)[0]||''}))};
-  case 'info':{const s=findS(q.id);return s?{id:s.id,title:s.t,ag:s.ag,cwd:s.cwdAbs||'',sid:s.sid||null,created:s.created||0,tmux:st.tools.tmux?s.tmux:'',lines:s.lines||[]}:{error:`No session matches ${q.id}. Run status to see them.`}}
+  case 'status':return {sessions:S.map(s=>({id:s.id,title:s.t,agent:AG[s.ag].n,project:PJ[s.p]?.n||'',folder:s.cwdAbs?tilde(s.cwdAbs):(s.cwd||PJ[s.p]?.path||''),branch:s.br||'',state:STL[s.st]||s.st,waiting:needs(s)?aside(s):'',ask:s.ask?{q:s.ask.q||'',ctx:s.ask.ctx||'',options:(s.ask.opts||[]).map(o=>o.label)}:null,tmux:s.tmux||'',last:(s.lines||[]).slice(-1)[0]||'',asked_by:s.askedBy?{id:s.askedBy.id||null,title:s.askedBy.id?(SS[s.askedBy.id]?.t||s.askedBy.t||''):'a terminal'}:null}))};
+  // exact: by id alone, for the session a command ran in (SI_SESSION); ask: where that ask's message is (ui/pend.js)
+  case 'info':{const s=q.exact?(Object.hasOwn(SS,String(q.id))?SS[String(q.id)]:null):findS(q.id);if(!s)return {error:`No session matches ${q.id}. Run status to see them.`};const p=q.ask?(s.pend||[]).find(x=>x.ask===q.ask):null;
+    return {id:s.id,title:s.t,ag:s.ag,cwd:s.cwdAbs||'',sid:s.sid||null,created:s.created||0,since:s.txSince||(s.created||0)-5000,file:s.tf||null,tmux:st.tools.tmux?s.tmux:'',lines:s.lines||[],project:s.main?'':PJ[s.p]?.n||'',ended:ended(s),askedBy:s.askedBy||null,pend:p?{state:PQ.state(p,s.ag),err:p.err||''}:null}}
+  // another agent's question (app/asks.js), on the chat's own way in: in order, queued, never into a question
+  case 'asksend':{const s=Object.hasOwn(SS,String(q.id))?SS[String(q.id)]:null;if(!s||s.main)return {error:`No session matches ${q.id}.`};if(ended(s))return {error:`${s.t} has ended.`};
+    const p=addPend(s,String(q.text||''),{ask:q.ask});if(!p)return {error:`${s.t} can't be asked.`};if(s.reviving)p.later=1;else sendPend(s,p);paintSession(s);return {ok:true,title:s.t}}
+  // a fresh, read-only agent with the question as its first prompt, in the asker's folder unless it said another
+  case 'askstart':{const ag=q.agent==='codex'?'codex':'claude';if(!st.tools[ag])return {error:`${AG[ag].n} isn't installed on this computer.`};
+    const L=q.like&&Object.hasOwn(SS,String(q.like))&&!SS[q.like].main?SS[q.like]:null,w=L?{p:PJ[L.p]||ensureProject(ROOT),cwd:L.cwdAbs?tilde(L.cwdAbs):''}:await whereOf(q.where);if(w.error)return w;
+    const id=await startSession({ag,pid:w.p.id,cwd:w.cwd,q:String(q.text||''),t:ttl(String(q.question||'').trim())||'A question',ro:true,askedBy:q.from&&q.from.id?{id:q.from.id,t:q.from.title||''}:{id:null,t:''},quiet:true});
+    return id?{id,title:SS[id].t,project:w.p.n}:{error:'The helper did not start.'}}
   case 'send':{const s=findS(q.id);if(!s)return {error:`No session matches ${q.id}.`};if(s===MAIN)return {error:"That's SI itself."};if(s.st==='done')return {error:`${s.t} has ended.`};if(!q.text)return {error:'Nothing to send.'};send(s,q.text);paint();return {ok:true,title:s.t}}
-  case 'start':{const ag=['claude','codex','gemini','shell'].includes(q.agent)?q.agent:'claude',pj=(q.project||'').trim();let p=null,cwd='';
-    if(/^[~/]/.test(pj)){const n=await resolvePath(tilde(absOf(pj)));if(!n||!n.d)return {error:`No folder at ${pj}.`};p=ensureProject(n);if(n!==p.node)cwd=tilde(n.abs||absOf(pj))}
-    else if(pj){const L=pj.toLowerCase();p=P.find(x=>x.n.toLowerCase()===L)||P.find(x=>x.n.toLowerCase().includes(L));if(!p)return {error:`No project called ${pj}. Projects: ${P.map(x=>x.n).join(', ')}.`}}
-    p=p||ensureProject(ROOT);const id=await startSession({ag,pid:p.id,q:q.task||'',wt:!!q.worktree&&!!p.br,cwd,quiet:true});return id?{id,title:SS[id].t,project:p.n}:{error:'The session did not start.'}}
+  case 'start':{const ag=['claude','codex','gemini','shell'].includes(q.agent)?q.agent:'claude',w=await whereOf(q.project);if(w.error)return w;const p=w.p;
+    const id=await startSession({ag,pid:p.id,q:q.task||'',wt:!!q.worktree&&!!p.br,cwd:w.cwd,quiet:true});return id?{id,title:SS[id].t,project:p.n}:{error:'The session did not start.'}}
   case 'open':{const s=findS(q.id);if(!s)return {error:`No session matches ${q.id}.`};go('session-'+s.id);return {ok:true,title:s.t}}
   case 'notify':toast(q.text||'');window.SIM?.say(q.text||'');return {ok:true}
   // asking SI from a terminal or the phone: as if typed into its box; the answer shows in its conversation
@@ -385,7 +404,7 @@ async function memShare(b){const on=!MEM.share;b.setAttribute('aria-pressed',on)
 /* sessions */
 const mk=o=>({tab:'chat',files:[],msgs:[],busy:false,auto:false,q:[],att:[],draft:'',fi:0,open:new Set(),since:Date.now(),...o});
 Object.assign(MAIN,mk({id:'main',t:'SI',ag:'claude',p:'home',main:true,st:'run',tmux:'si-main'}));SS.main=MAIN;
-const shd=s=>{const p=PJ[s.p],nf=s.files.length;return `<div class="tt"><b>${logo(s.ag)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(s.t)}</span>${stDot(s)}</b><small>${AG[s.ag].n}${s.aiN?` on ${esc(s.aiN)}`:''} in <a href="#project-${p.id}">${esc(s.cwd&&s.cwd!==p.path?s.cwd:p.n)}</a>${s.br?`, on <code>${esc(s.br)}</code>`:''}${s.wt?' in its own worktree':''}</small></div>
+const shd=s=>{const p=PJ[s.p],nf=s.files.length;return `<div class="tt"><b>${logo(s.ag)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(s.t)}</span>${stDot(s)}</b><small>${s.askedBy?`${askedH(s)} · `:''}${AG[s.ag].n}${s.aiN?` on ${esc(s.aiN)}`:''} in <a href="#project-${p.id}">${esc(s.cwd&&s.cwd!==p.path?s.cwd:p.n)}</a>${s.br?`, on <code>${esc(s.br)}</code>`:''}${s.wt?' in its own worktree':''}</small></div>
 <div class="seg" role="tablist" aria-label="View">${[['chat','Chat'],['term','Terminal'],['web','Browser'],['changes','Changes']].map(([k,l])=>s.ag==='shell'&&k==='chat'?'':`<button class="${s.tab===k?'on':''}" role="tab" aria-selected="${s.tab===k}" data-a="tab" data-v="${k}" aria-label="${l}${k==='web'&&s.wnew?', new page':''}">${k==='chat'?ic('chat'):k==='term'?ic('term'):k==='web'?ic('globe'):ic('branch')}<span class="tl">${l}</span>${k==='changes'&&nf?` <span class="n">${nf}</span>`:''}${k==='web'&&s.wnew?'<span class="wdot" aria-hidden="true"></span>':''}</button>`).join('')}</div><button class="ib" data-a="menu" aria-label="More actions" aria-haspopup="menu">${ic('dots')}</button>${s.menu?`<div class="menu" role="menu">${s.br?`<button role="menuitem" data-a="copybr">${ic('branch')}Copy branch name</button>`:''}<button role="menuitem" data-a="go" data-v="project-${p.id}">${ic('folder')}Open in Projects</button>${s.grp?`<button role="menuitem" data-a="gout">${ic('open')}Take out of group</button>`:''}${s.st!=='done'?`<hr><button role="menuitem" class="mi" data-a="end">${ic('stop')}End session</button>`:''}</div>`:''}`};
 const DONE={allow:'Allowed',always:'Always allowed',deny:'Denied',auto:'Allowed automatically'};
 // SI's memory commands, told apart from other commands: Recalled 3 notes, Remembered a note about pixel-garden
@@ -402,7 +421,7 @@ const sum=g=>{const run=g.find(m=>m.run);if(run)return `Running ${run.x}, ${run.
   if(c.Art)pr.push(`published ${c.Art>1?c.Art+' artifact versions':'an artifact'}`);if(c.Doc)pr.push(`wrote in a doc${c.Doc>1?' '+c.Doc+' times':''}`);
   const other=Object.keys(c).filter(k=>!['Read','Search','Edit','Create','Ran','Art','Doc',...MEMK].includes(k));if(other.length)pr.push(`used ${other.join(', ')}`);const t=pr.join(', ');return t.charAt(0).toUpperCase()+t.slice(1)};
 const stp=m=>`<div class="stp"><span class="v">${esc(m.k)}</span>${m.mem==='remember'||m.mem==='forget'?`<span class="nt">${esc(m.x)}</span>`:`<code>${esc(m.x)}</code>`}${m.d?`<span class="m">${esc(m.d)}</span>`:''}${m.o?`<pre>${esc(m.o)}</pre>`:''}</div>`;
-function msgH(s,m){if(m.r==='b')return briefH(m);if(m.r==='f'||flIs(m))return flH(s,m);if(m.r==='u'){const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>`<img src="${esc(u)}" alt="Image you sent" loading="lazy">`).join('')}</div>`:''}${mnShow(esc(x))}</div>`}
+function msgH(s,m){if(m.r==='b')return briefH(m);if(m.r==='f'||flIs(m))return flH(s,m);if(m.r==='u'){const a=ASK.parse(m.x);if(a)return `<div class="mu">${mnShow(esc(a.q))}</div><div class="qn">${askFrom(a)}</div>`;const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>`<img src="${esc(u)}" alt="Image you sent" loading="lazy">`).join('')}</div>`:''}${mnShow(esc(x))}</div>`}
   if(m.r==='a')return `<div class="ma${m.live?' live':''}">${md(m.x)}${m.live?'<span class="caret"></span>':''}</div>`;
   if(m.r==='p')return m.done?`<div class="done">${ic('check')}<span>${DONE[m.done]} <code>${esc(m.x)}</code></span></div>`:`<div class="ask"><h3><span class="dot nd"></span>Allow ${AG[s.ag].n} to run this command?</h3><pre class="cmd">${esc(m.x)}</pre>${m.why?`<p>${esc(m.why)}</p>`:''}<div class="acts"><button class="btn pri" data-a="perm" data-v="allow">Allow</button><button class="btn" data-a="perm" data-v="always">Always allow in ${esc(PJ[s.p].n)}</button><button class="btn gh" data-a="perm" data-v="deny">Deny</button></div></div>`;
   if(m.r==='q')return `<div class="ma">${md(m.x)}</div>${m.done?'':`<div class="opts">${m.o.map((o,i)=>`<button class="btn" data-a="ans" data-v="${i}">${esc(o)}</button>`).join('')}</div>`}`;
@@ -444,11 +463,11 @@ function chatBlocks(s,from=0){const B=[];let g=null;
   if(s.main&&s.wait&&!s.msgs.some(m=>m.live))x('x-mwork',`<div class="mwork"><span class="alive"></span>SI is looking…</div>`);
   return out}
 // what you sent that the agent hasn't taken in yet: your own bubble, quieter, and under it where it is (ui/pend.js)
-function pendH(s,p){const k=PQ.state(p,s.ag),bad=/notsent|back|left/.test(k),b=msgH(s,{r:'u',x:p.show??p.x,img:p.img});if(k==='took')return b;
+function pendH(s,p){const k=PQ.state(p,s.ag),bad=/notsent|back|left/.test(k),a=ASK.parse(p.show??p.x),b=a?`<div class="mu">${mnShow(esc(a.q))}</div>`:msgH(s,{r:'u',x:p.show??p.x,img:p.img});if(k==='took')return a?msgH(s,{r:'u',x:p.x}):b;
   const act=(a,l)=>`<button type="button" class="lnk" data-a="pend" data-v="${a}:${p.id}">${l}</button>`;
   const t=k==='notsent'?`<b>Not sent.</b> ${esc(p.err)} ${act('retry','Retry')} ${act('drop','Remove')}`:bad?`<b>Not sent.</b> It's ${k==='back'?'back':'still'} in the input line. ${act('now','Send now')}`
     :k==='held'?'Sends once you answer the question below':k==='queued'?'Queued':'Sending';
-  return b.replace('class="mu','class="mu q'+(bad?' bad':''))+`<div class="qn${bad?' bad':''}">${t}</div>`}
+  return b.replace('class="mu','class="mu q'+(bad?' bad':''))+`<div class="qn${bad?' bad':''}">${a?askFrom(a)+' · ':''}${t}</div>`}
 function chatH(s,from=0){return chatBlocks(s,from).map(blkH).join('')}
 // paint into a column: keep the blocks that match, rebuild from the first that doesn't. Returns the blocks that are new.
 function paintChat(col,s,from=0){const want=chatBlocks(s,from),have=[...col.children];let i=0;
@@ -606,7 +625,9 @@ async function pollTranscript(s){if(!s.real||s.ag==='shell'||s.polling)return;s.
   if(s.main)s.pq=s.pend?.length?s.pend[s.pend.length-1].x:null;
   if(!fresh&&pendSig(s)===was)return;
   if(s.tab==='chat')paintSession(s);if(s.main&&R().v==='home')paintMain();if(s.main)spotPush()}finally{s.polling=0}}
-setInterval(()=>{for(const s of shown())if(s.real&&s.tab==='chat'&&s.st!=='done')pollTranscript(s)},1500);
+setInterval(()=>{const on=shown();for(const s of on)if(s.real&&s.tab==='chat'&&s.st!=='done')pollTranscript(s);
+  // a question another agent asked is followed the same way, so it says where it is (held, queued, not sent)
+  for(const s of S)if(s.real&&s.st!=='done'&&!on.includes(s)&&(s.pend||[]).some(p=>p.ask))pollTranscript(s)},1500);
 /* messages on their way (ui/pend.js). Claude Code and Codex queue what you type while they work, and write it to the
    transcript only once they take it; until then it shows in the chat as yours, with where it is under it */
 function addPend(s,text,o){if(s.ag!=='claude'&&s.ag!=='codex')return null;const p={id:++st.nid,x:text,at:null,...o};(s.pend||=[]).push(p);return p}
@@ -643,7 +664,7 @@ function pendAct(s,v){const [a,id]=v.split(':'),p=(s.pend||[]).find(x=>String(x.
 const withNotes=(tx,N)=>{if(!N||!N.length)return tx;const o=[],ns=[...N].sort((a,b)=>a.at-b.at);let j=0;for(let i=0;i<=tx.length;i++){while(j<ns.length&&ns[j].at<=i)o.push({r:'n',x:ns[j++].x});if(i<tx.length)o.push(tx[i])}return o};
 // the session ended with messages still waiting: the agent never got them
 const lostPend=(s,why='The session stopped before it got this.')=>(s.pend||[]).forEach(p=>{if(!p.err){p.err=why;p.held=false;p.later=0}});
-function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,named:s.named||0,grp:GR[s.grp]?s.grp:null,gi:GR[s.grp]?GR[s.grp].ids.indexOf(s.id):0,created:s.created,ai:s.ai||null,aiN:s.aiN||null,notes:s.notes?.length?s.notes.slice(-20):undefined,st:s.st==='done'?'done':'run',web:s.web?{u:s.web.u,t:s.web.t,k:s.web.k}:null})))}
+function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,named:s.named||0,grp:GR[s.grp]?s.grp:null,gi:GR[s.grp]?GR[s.grp].ids.indexOf(s.id):0,created:s.created,ai:s.ai||null,aiN:s.aiN||null,notes:s.notes?.length?s.notes.slice(-20):undefined,askedBy:s.askedBy||undefined,st:s.st==='done'?'done':'run',web:s.web?{u:s.web.u,t:s.web.t,k:s.web.k}:null})))}
 // a phone looking in (or the computer, seen from the phone) saved its sessions: take in the ones it started, the names it
 // gave, and drop the ones it deleted. Nothing is killed here: the side that deleted a session ended it
 async function sessionsIn(d){const saved=(await APP.sessions.load()).sessions||[],home=ensureProject(ROOT);let n=0,gone=null;
@@ -666,7 +687,9 @@ async function spawnReal(s,args,attach){
 // once they're up
 async function revive(s,text='',p=null){if(!APP||!ended(s)||s.reviving){if(p&&s.reviving)p.later=1;return}
   if(s.sid){const dup=S.find(x=>x!==s&&x.real&&x.sid===s.sid&&x.st!=='done');if(dup){if(p)p.err='That conversation is open in another session.';go('session-'+dup.id);toast('That conversation is open here already');return}}
-  const res=canResume(s),args=s.ag==='shell'?[]:s.ag==='claude'&&res?['claude','--resume',s.sid,...(text?[text]:[])]:s.ag==='codex'&&res?['codex','resume',s.sid]:[AG[s.ag].cmd];
+  // a helper another agent asked stays read-only (app/asks.js)
+  const ro=!s.askedBy?[]:s.ag==='claude'?['--permission-mode','plan']:s.ag==='codex'?['--sandbox','read-only']:[];
+  const res=canResume(s),args=s.ag==='shell'?[]:s.ag==='claude'&&res?['claude','--resume',s.sid,...ro,...(text?[text]:[])]:s.ag==='codex'&&res?['codex',...ro,'resume',s.sid]:[AG[s.ag].cmd,...ro];
   s.reviving=1;if(s.xt){try{s.xt.dispose()}catch{}s.xt=null;s.xel=null;s.fit=null;s.opened=0}s.pty=0;s.st='run';s.ended=0;s.since=Date.now();s.ask=null;paint();
   // started afresh, it's a new conversation, in a file of its own: the one to read is one written from now on, not the
   // one it wrote until it ended (perhaps only a moment ago)
@@ -683,7 +706,9 @@ APP&&APP.tmux.onState(L=>{for(const id in L){const s=SS[id],x=L[id];if(!s)contin
   if(!x.alive){if(s.main){if(s.on){s.on=false;lostPend(s,"SI's Claude Code session ended before it got this.");if(s.wait){s.wait=false;s.msgs=[...s.msgs,{r:'n',x:"SI's Claude Code session ended. Ask again to start it."}]}paintMain()}}
     else if(s.st!=='done'){s.st='done';s.ended=Date.now();lostPend(s);saveSessions();paint()}tmWatch();continue}
   s.lines=x.lines;if(x.act)s.lastData=Math.max(s.lastData||0,x.act);webScreen(s,x.urls);const had=JSON.stringify(s.ask||0);s.ask=x.ask||null;
-  if(x.asking&&s.st==='run'){s.st='approve';s.since=Date.now();paint();alertNeed(s)}else if(!x.asking&&s.st==='approve'){s.st='run';paint()}
+  // a helper (app/asks.js) in plan mode asking to leave it has only finished answering: it doesn't need anyone
+  const asking=x.asking&&!(s.askedBy&&ASK.planEnd(x.ask));
+  if(asking&&s.st==='run'){s.st='approve';s.since=Date.now();paint();alertNeed(s)}else if(!asking&&s.st==='approve'){s.st='run';paint()}
   else if(had!==JSON.stringify(s.ask||0)){if(s.main){paintMain();spotPush()}else paintSession(s)}
   if(!x.asking)pendRelease(s)}});
 APP&&APP.pty.onData((id,d)=>{const s=SS[id];if(!s)return;if(s.xt)s.xt.write(d);if(inTmux(s))return;s.lastData=Date.now();if(!s.xt)s.buf=((s.buf||'')+d).slice(-200000);feed(s,d)});
@@ -816,12 +841,14 @@ const slug=q=>q.toLowerCase().replace(/[^a-z0-9\s-]/g,'').trim().split(/\s+/).sl
 const ttl=q=>{const w=q.replace(/[.?!\n].*$/s,'').split(/\s+/),t=w.slice(0,6).join(' ');return t.charAt(0).toUpperCase()+t.slice(1)+(w.length>6?'…':'')};
 async function startSession(o){const p=PJ[o.pid]||ensureProject(ROOT),id=(APP?'r':'n')+Date.now().toString(36)+(++st.nid),q=(o.q||'').trim(),ag=o.ag;
   const br=o.wt?(o.br||'agent/'+slug(q)):p.br,wt=o.wt?`~/.agents/worktrees/${p.id}-${br.split('/').pop()}`:null;
-  const s=mk({id,ag,p:p.id,t:o.t?o.t:q?ttl(q):ag==='shell'?`Terminal in ${(o.cwd||p.path).split('/').pop()||'Home'}`:`${AG[ag].s} in ${p.n}`,br,wt,cwd:o.cwd&&o.cwd!==p.path?o.cwd:'',tmux:'si-'+id.slice(-6),st:'run',created:Date.now(),tab:ag==='shell'?'term':'chat',ai:o.ai||null,aiN:o.ai?o.aiN||null:null});
+  const s=mk({id,ag,p:p.id,t:o.t?o.t:q?ttl(q):ag==='shell'?`Terminal in ${(o.cwd||p.path).split('/').pop()||'Home'}`:`${AG[ag].s} in ${p.n}`,br,wt,cwd:o.cwd&&o.cwd!==p.path?o.cwd:'',tmux:'si-'+id.slice(-6),st:'run',created:Date.now(),tab:ag==='shell'?'term':'chat',ai:o.ai||null,aiN:o.ai?o.aiN||null:null,askedBy:o.askedBy||undefined});
   if(APP){s.real=1;s.cwdAbs=absOf(o.cwd||p.path);
     if(o.wt){const r=await APP.worktree(absOf(p.path),br,absOf(wt));if(r.error){toast(r.error);return}s.cwdAbs=r.path;s.cwd=wt}
     S.unshift(s);SS[id]=s;if(o.quiet)paint();else{closeModal();go('session-'+id)}
     if(ag==='claude'&&self.crypto?.randomUUID)s.sid=o.sid||crypto.randomUUID();
-    const args=o.args||(ag==='shell'?[]:[AG[ag].cmd,...(s.sid?['--session-id',s.sid]:[]),...(q?[q]:[])]);
+    // read-only: Claude Code in plan mode, Codex in a read-only sandbox (a helper another agent asked, app/asks.js)
+    const ro=!o.ro?[]:ag==='claude'?['--permission-mode','plan']:ag==='codex'?['--sandbox','read-only']:[];
+    const args=o.args||(ag==='shell'?[]:[AG[ag].cmd,...(s.sid?['--session-id',s.sid]:[]),...ro,...(q?[q]:[])]);
     if(await spawnReal(s,args)){if(ag==='shell'&&q&&!o.args){if(inTmux(s))APP.tmux.send(s.tmux,q,{agent:'shell'});else setTimeout(()=>APP.pty.write(id,q+'\r'),400)}if(!o.quiet)toast('Session started');saveSessions();return id}return}
   S.unshift(s);SS[id]=s;p.ago=0;if(o.quiet)paint();else{closeModal();go('session-'+id);toast('Session started')}
   if(ag==='shell'){s.term=[['dim',`New shell in ${s.wt||s.cwd||p.path}`]];if(q)shellCmd(s,q);return id}

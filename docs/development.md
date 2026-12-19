@@ -15,14 +15,16 @@
 | `ui/setup.js` | SI's first look: its question as the first message in SI's chat, the Memory page's Look around, and what the look did |
 | `ui/web.js` | The Browser tab's bar and states, the View rows in the chat, and when a page is shown |
 | `ui/pend.js` | Where a message sent from the chat is: on its way, queued, held behind a question, taken in, or not sent (no page, so it's tested in plain Node; see below) |
+| `ui/ask.js` | Reads the line an agent's question to another agent starts with, so its chat shows who asked (no page, so it's tested in plain Node) |
 | `ui/vendor/` | GSAP, three.js, xterm.js and the Figtree and JetBrains Mono fonts, each with its license |
 | `app/main.js` | The Electron main process: files, git, trash, tmux, transcripts, SI's control socket, the desktop window, Hyprland |
 | `app/preload.js` | The `window.si` bridge between the page and the main process |
 | `app/input.js` | Reads an agent's terminal where SI types into it: the question it's asking, its input line, and whether a message is still there (no Electron, so it's tested in plain Node) |
+| `app/asks.js` | Agents asking each other: `si ask --to` and `--agent`, `si answer`, their refusals, and when an answer is done (no Electron, so it's tested in plain Node) |
 | `app/connectors.js` | The connector list in `~/.agents/connectors.json`, written into each agent's settings with its own `mcp` command |
 | `app/automations.js` | Sessions on a schedule in `~/.agents/si/automations`, and their systemd user timers |
 | `app/autohost.js` | Builds both with the real system plugged in, and answers the page for them |
-| `app/setup.js` | The first look: the list of what's on the computer (`~/.agents/si/setup/inventory.json`, made without AI), the places SI never lists or reads (also its agent's Read deny rules), and installing the starter pack without replacing anything |
+| `app/setup.js` | The first look: the list of what's on the computer (`~/.agents/si/setup/inventory.json`, made without AI), the places SI never lists or reads (also its agent's Read deny rules), and installing the starter pack without replacing anything, and a skill added to it later, once |
 | `starter/` | The starter pack: an `AGENTS.md` of working rules for every agent and general skills; see `starter/README.md`. The app gets it as `app/starter/` |
 | `app/sirun.py` | `si run <name>`: one run of a session on a schedule, with SI open or closed (standard library only) |
 | `app/ais.js` | AIs: the providers and the servers on this computer, as data; where SI keeps your AIs and their keys; how a session starts on one |
@@ -326,6 +328,77 @@ placeholder that swallows the first Enter, a permission question, a slow start t
 and a terminal that drops every key. What reached it goes to `.standin.log`, so the checks read there what really
 arrived, and the chat for what it shows. It also checks two sessions in one folder and SI's own chat: Stop while SI's
 question is queued behind other work sends it.
+
+```sh
+node scripts/shots/ask_unit.mjs                   # app/asks.js, ui/ask.js and si ask, no Electron
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/ask.js
+```
+
+Agents ask each other through the control socket: `si ask --to <session>`, `si ask --agent claude|codex` and
+`si answer` are commands of `ctl()` in `main.js`, handled by `app/asks.js`, never ipc calls, so a phone's line
+(`si rpc`) can't reach them. An agent asks when it wants to; nothing in SI asks for it. The design:
+
+- **Who asked.** `sictl.py` sends `SI_SESSION`, the session the command runs in (tmux sets it), and its folder.
+  Anything else is "a terminal".
+- **The question.** The asked agent reads one framing line, then the question: who asked (title, project, session
+  id), that it's another agent and not the user, that the reply goes back by itself, and to answer rather than change
+  files or run things for the asker. `ui/ask.js` reads the line back, so the chat shows the question with *From
+  <title>* under it, the title opening the asking session (SI's own opens the SI tab).
+- **Delivery.** An ask to a running session is a message on the chat's own way in (`asksend` in `ui/app.js`, then
+  `ui/pend.js` and `tmux:send`): queued behind the session's work, held while it shows a permission question and sent
+  once that's answered, never typed into the question. `si answer` says which of those it is.
+- **Fresh helpers.** `askstart` starts a new session with the framed question as its first prompt: Claude Code with
+  `--permission-mode plan`, Codex with `--sandbox read-only`, in the asker's project and folder unless `--project`
+  says otherwise (SI's own agent's helpers start in the home folder). The session keeps `askedBy`, saved with it, and
+  shows *Asked by <title>* in the list and its header. It stays in the list until you delete it. Gemini CLI has a
+  read-only mode (`--approval-mode plan`), but SI can't read Gemini's conversation, so neither kind of ask goes to it.
+- **The answer.** What the asked agent writes after its copy of the question, once it's quiet: its last message its
+  own, no question on screen, no "esc to interrupt", and its conversation unwritten for 2.5 s. A helper in plan mode
+  asking to leave it (Claude Code's *Ready to code?*) has finished, so that menu doesn't count as a question, isn't
+  marked as needing you and pings no phone. Any other question on a helper's screen is one like any session's.
+- **Waiting.** `--wait` asks every 1.5 s for up to 540 s, under Claude Code's ten-minute limit for a Bash command, then
+  prints the ask id and `si answer <id> --wait`. In a test run (`SI_SHOT`) `SI_ASK_WAIT` shortens it; nothing else
+  can. Asks live in SI's memory, so a restart forgets them; the reply is still in the asked session's chat.
+- **Refusals**, each one line: asking yourself; SI itself with `--to` (plain `si ask` is for that); a shell (use
+  `si peek`); a Gemini session; one that has ended; a session waiting on the asker's own answer, directly or through
+  others (asks open for more than 30 minutes don't count); a fourth fresh helper while three run (a helper runs until
+  its session ends); and a fresh helper started by a helper. A helper may still ask a running session.
+- **The skill.** `starter/skills/ask-another-agent` says when an ask is worth it, how, what to make of an answer, and
+  how to answer one. It's in the starter pack, and `LATER` in `app/setup.js` brings it to an SI that took its first
+  look before it existed: once, as SI starts (`offer`), linked for Claude Code and Codex the way the pack is, never over
+  a skill of the same name. The setup state's `offered` keeps that, so a deleted skill stays deleted; a first look on
+  this version counts as having offered it, so Not now means not. The Skills page waits for the offer, so the skill is
+  there to turn off from the first look.
+
+`ask_unit.mjs` runs `app/asks.js` against a made-up SI (sessions, conversations and screens as plain objects): the
+framing line and `ui/ask.js` reading it back, every refusal, each state from sending to answered, an earlier message
+with the same words, the cap and the depth guard, plan mode ending, and that the wait can only be changed in a test
+run. Then `si` itself against a stand-in for the socket: what it sends, the answer printed, the wait running out,
+`si answer`, `--json` and its errors. It also checks that no ipc channel a phone may call has to do with asking.
+`setup_unit.mjs` checks the offer: once, linked, recorded, not over your own skill, not again after deleting it,
+counted for notes kept before SI had a first look, never on a first look of this version.
+
+`ask.js` gives the stand-in (`agent.py tui`) a `si` step: it runs the real `si` in a turn, as Claude Code's Bash
+would, and its reply is what `si` printed; a framed question gets "Answer to “…”.". Steps carry `for: <session id>`
+because a helper starts in its asker's folder and reads the same `.standin.json`. It checks the framed question
+arriving once and `--wait` printing the reply; an idle, a busy (queued) and an asking (held) session; the refusals;
+both helpers' arguments in `$SI_CALLS`; the cap and the depth guard; a helper's plan-mode menu not counting as needing
+you; `si answer` after a short `SI_ASK_WAIT`; the chat's and the list's labels; the helper saved with who asked; and
+the skill on the Skills page, linked for both agents. Its pictures: `ask-chat-dark`, `ask-chat-light` and
+`ask-helper-list-dark`.
+
+Only real agents can show some of it. With Claude Code and Codex signed in, in two sessions in SI:
+
+1. In one, ask it to run `si ask --to <other session's id> --wait "<a question about its work>"` with a Bash timeout
+   of 600000. The other session's chat shows the question *From* the first; its reply comes back in the first's Bash
+   output. Check that the permission prompt for `si ask` appears where your settings say it should.
+2. Ask the same while the other works: the question shows *Queued*, and is answered after its work. Ask it while the
+   other shows a permission question: nothing gets picked, and it goes in once you answer.
+3. `si ask --agent claude --wait "<question>"`: a session *Asked by* the first appears, in plan mode (Shift+Tab shows
+   it). Note whether it ends its answer with *Ready to code?*: SI takes that as done, and doesn't mark it as needing
+   you. `si ask --agent codex`: the session's status line shows the read-only sandbox, and Codex asks before writing.
+4. In the SI tab, ask SI to get a second opinion from Codex on something: it asks with `--agent codex --project`, and
+   says where the answer came from.
 
 ```sh
 SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/scroll.js

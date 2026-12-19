@@ -22,7 +22,9 @@ function capture(ipcMain) {
 // Browser tab's pages, which are views in the computer's window, and updating SI: looking for a new version,
 // downloading and installing it (a password prompt on the computer's screen) and opening its release page. A phone
 // may read whether there is one (update:get), and nothing else of update:*. Everything else the window can call, a
-// phone can too, so new features work on it at once.
+// phone can too, so new features work on it at once. Agents asking each other (si ask --to and --agent, si answer)
+// aren't calls at all: they're commands on the control socket, which a phone's line never reaches (the window's
+// control requests, ctl:req, don't go to phones either).
 const DESK = /^(fs:open|pickFolder|buddy|look:theme|pointer:out|ctl:res|si:info|(b|spot):.*|phone:(get|set|pair|stop|remove|test|ping)|conn:(signin|cancel|gemini|open)|ai:(add|key|remove|local|probe|open)|setup:(install|scan|record|ai)|web:.*|pages:watch|update:(?!get$).*)$/;
 // the same test for calls and for one-way messages; a phone's terminals (pty:*) and watch list are its own
 const allowed = c => typeof c === 'string' && !DESK.test(c);

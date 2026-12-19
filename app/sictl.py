@@ -11,6 +11,11 @@
   si notify <text>                  show a short notice in SI
   si choose <id> <n>                answer the question a session is asking with option n
   si ask [--wait] <text>            ask SI itself, as if typed into its box; --wait prints its answer
+  si ask --to <id> [--wait] <question>
+                                    ask a running Claude Code or Codex session a question; --wait prints its answer
+  si ask --agent claude|codex [--project <name or path>] [--wait] <question>
+                                    ask a fresh, read-only agent, started as a session in SI (in your folder)
+  si answer <ask id> [--wait]       the answer to an earlier ask
   si projects                       the projects in your home folder, with their branch
   si watch                          what changes in SI, as JSON lines, until stopped
 
@@ -24,6 +29,8 @@
   si run <automation> [--now]       one run of a session on a schedule; its systemd timer calls this
 
 An id can be a session's id, its tmux name or its title. Add --json for the raw answer.
+Agents ask each other only when it helps, never as a routine step. --wait waits up to about nine minutes; past that it
+prints the ask id, and si answer <id> --wait picks the wait up again.
 Notes live in ~/.agents/si/memory, one file for you and one per project. They're plain files, so remember, recall
 and forget work whether SI is open or not, and SI shows a change as soon as it's made.
 """
@@ -76,6 +83,8 @@ def table(rows):
     out = ['  '.join(h.ljust(w[k]) for k, h in cols).rstrip()]
     for r in rows:
         out.append('  '.join(cut(str(r.get(k, '')), w[k]).ljust(w[k]) for k, _ in cols).rstrip())
+        if r.get('asked_by'):
+            out.append('    a helper, asked by ' + (r['asked_by'].get('title') or 'a terminal'))
         if r.get('ask'):
             q = r['ask']
             out.append('    asks: ' + cut((q.get('q') or 'a question').strip(), 100))
@@ -468,8 +477,8 @@ def main(argv):
         return launch(raw)
     if cmd == 'ssh':
         return ssh_entry()
-    wait = cmd == 'ask' and '--wait' in rest
-    rest = [a for a in rest if not (cmd == 'ask' and a == '--wait')]
+    wait = cmd in ('ask', 'answer') and '--wait' in rest
+    rest = [a for a in rest if not (cmd in ('ask', 'answer') and a == '--wait')]
     if cmd == 'status':
         req = {'cmd': 'status'}
     elif cmd == 'peek':
@@ -490,7 +499,13 @@ def main(argv):
         n = need(1, 'the number of an option')
         req = {'cmd': 'choose', 'id': need(0, 'a session'), 'n': int(n) if n.isdigit() else sys.exit('si choose: the option is a number, from 1.')}
     elif cmd == 'ask':
-        req = {'cmd': 'ask', 'text': ' '.join(rest) or sys.exit('si ask: give the question.')}
+        o, words = ask_flags(rest)
+        req = {'cmd': 'ask', 'text': ' '.join(words) or sys.exit('si ask: give the question.')}
+        if o:
+            return ask_agent(req, o, wait, raw)
+    elif cmd == 'answer':
+        req = {'cmd': 'answer', 'id': need(0, 'the ask id, from si ask')}
+        return answer(req, wait, raw)
     elif cmd == 'projects':
         req = {'cmd': 'projects'}
     elif cmd == 'start':
@@ -547,6 +562,102 @@ def main(argv):
         ps = r.get('projects', [])
         w = max([len(p['name']) for p in ps] + [7])
         print('\n'.join(f"{p['name'].ljust(w)}  {p.get('branch') or ''}{' (changed)' if p.get('dirty') else ''}".rstrip() for p in sorted(ps, key=lambda p: p['name'].lower())) or 'No projects in your home folder.')
+    return 0
+
+
+'''Asking another agent (app/asks.js). The question goes to a running session, or to a fresh read-only agent SI
+starts; SI says who asked from SI_SESSION, the session this runs in. --wait asks SI where the answer is every moment,
+for as long as SI says (about nine minutes, under Claude Code's ten-minute limit for a command). The ask's id comes
+first, so it's there even if the wait is cut short.'''
+SAYS = {'sending': 'the question is on its way', 'held': "it's waiting on the user to answer a question first, then yours goes in",
+        'queued': "it's busy, and your question is queued", 'unsent': 'your question is in its input line, not sent yet',
+        'asked': 'it has your question', 'answering': 'it is still answering', 'waiting': "it's waiting on the user to answer a question"}
+
+
+def ask_flags(rest):
+    '''--to, --agent and --project, before the question; the question's own words are left alone'''
+    o, i = {}, 0
+    keys = {'--to': 'to', '-t': 'to', '--agent': 'agent', '-a': 'agent', '--project': 'project', '-p': 'project'}
+    while i < len(rest):
+        a = rest[i]
+        if a == '--':
+            i += 1
+            break
+        if a in keys:
+            if i + 1 >= len(rest):
+                sys.exit(f'si ask: {a} needs a value. See si --help.')
+            o[keys[a]] = rest[i + 1]
+            i += 2
+            continue
+        break
+    if o.get('to') and o.get('agent'):
+        sys.exit('si ask: ask a session (--to) or a fresh agent (--agent), not both.')
+    if o.get('project') and not o.get('agent'):
+        sys.exit('si ask: --project goes with --agent.')
+    return o, rest[i:]
+
+
+def ask_agent(req, o, wait, raw):
+    req.update(o)
+    req['from'] = os.environ.get('SI_SESSION') or None
+    try:
+        req['cwd'] = os.getcwd()
+    except OSError:
+        pass
+    if os.environ.get('SI_ASK_WAIT'):
+        req['wait_s'] = os.environ['SI_ASK_WAIT']  # only a test run of SI goes by it
+    r = ask(req)
+    if r.get('error'):
+        print(json.dumps(r, indent=2) if raw else r['error'], file=sys.stdout if raw else sys.stderr)
+        return 1
+    aid, who = r.get('ask'), r.get('to', 'it')
+    if r.get('fresh'):
+        head = f"Started {'Claude Code' if r.get('agent') == 'claude' else 'Codex'} in {r.get('project') or 'your folder'} to answer, as “{who}” (ask {aid})."
+    else:
+        head = f'Asked {who} (ask {aid}).'
+    if not wait:
+        if raw:
+            print(json.dumps(r, indent=2))
+        else:
+            print(f'{head} Its answer shows in its chat; get it here with: si answer {aid} --wait')
+        return 0
+    if not raw:
+        print(head + ' Waiting for its answer…', flush=True)
+    return show(wait_ask(aid, r.get('wait')), raw)
+
+
+def answer(req, wait, raw):
+    if os.environ.get('SI_ASK_WAIT'):
+        req['wait_s'] = os.environ['SI_ASK_WAIT']
+    r = ask(req)
+    if wait and not r.get('error') and r.get('state') not in ('answered', 'failed'):
+        r = wait_ask(req['id'], r.get('wait'))
+    return show(r, raw)
+
+
+def wait_ask(aid, secs):
+    t0, most = time.time(), float(secs or 540)
+    while True:
+        r = ask({'cmd': 'answer', 'id': aid})
+        if r.get('state') in ('answered', 'failed') or (r.get('error') and not r.get('state')):
+            return r
+        if time.time() - t0 >= most:
+            return {**r, 'timeout': True}
+        time.sleep(1.5)
+
+
+def show(r, raw):
+    if raw:
+        print(json.dumps(r, indent=2))
+        return 1 if r.get('error') else 0
+    if r.get('error'):
+        print(r['error'], file=sys.stderr)
+        return 1
+    if r.get('state') == 'answered':
+        print('\n\n'.join(m.strip() for m in r.get('messages', []) if m.strip()) or f"{r.get('to', 'It')} answered without words.")
+        return 0
+    say = SAYS.get(r.get('state'), 'no answer yet')
+    print(f"{r.get('to', 'It')} hasn't answered yet: {say}. Get the answer later with: si answer {r.get('ask')} --wait")
     return 0
 
 
