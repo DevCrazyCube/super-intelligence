@@ -147,7 +147,7 @@ function cnSignEv(ev){const s=AU.sign;if(!s||s.k!==ev.key||s.ag!==ev.agent)retur
   p.innerHTML=`<span class="alive"></span> Waiting for you to sign in, in your browser.`;
   a.innerHTML=`<button class="btn gh" data-au="scancel">Cancel</button>${s.url?`<button class="btn" data-au="curl" data-v="${esc(s.url)}">${ic('open')}Open the page again</button>`:''}`}
 async function cnGemini(k){const c=cnItem(k);if(!APP)return toast('In the SI app this starts Gemini CLI and types /mcp auth for you.');const id=await startSession({ag:'gemini',pid:ensureProject(ROOT).id,q:'',t:`Sign in to ${c?.n||k} for Gemini`});if(!id)return;const s=SS[id],t0=Date.now();
-  setTimeout(()=>{if(s.st==='done')return;if(inTmux(s))APP.tmux.send(s.tmux,'/mcp auth '+k,true);else APP.pty.write(id,'/mcp auth '+k+'\r')},6000);
+  setTimeout(()=>{if(s.st==='done')return;if(inTmux(s))APP.tmux.send(s.tmux,'/mcp auth '+k,{agent:'gemini'});else APP.pty.write(id,'/mcp auth '+k+'\r')},6000);
   const iv=setInterval(async()=>{if(s.st==='done'||Date.now()-t0>10*MIN){clearInterval(iv);return}
     if(await AU.x.conn.geminiSigned(k)){clearInterval(iv);toast(`Gemini CLI can use ${c?.n||k} now`);if(inTmux(s))APP.tmux.kill(s.tmux);cnLoad()}},2000)}
 

@@ -9,8 +9,11 @@
                                   A line "::page <step> [session id]" acts out an agent opening pages instead (pages)
     agent.py menu <spec.json>     draws a permission menu: arrow keys move, Enter picks; a yes carries on with the
                                   turns in the spec's "then", added to the conversation a moment apart
+    agent.py tui <name> [args]    draws Claude Code's or Codex's terminal where SI's chat meets it, for the chat's
+                                  checks (scripts/shots/chatsend.js); see Tui. clis.py starts it in a folder that has
+                                  a .standin.json
 """
-import json, os, re, shlex, subprocess, sys, termios, threading, time, tty
+import json, os, re, select, shlex, subprocess, sys, termios, threading, time, tty, uuid
 
 TAKE_IN = 5  # seconds a message waits in the queue
 FIRST_LOOK = 'First look at this computer.'  # how SI's first look begins (app/setup.js)
@@ -308,6 +311,281 @@ def idle(name, args=()):
         print(f'  queued: {text.strip()}', flush=True)
         threading.Timer(TAKE_IN, take_in, (name, path, text)).start()
 
+class Tui:
+    """Claude Code's or Codex's terminal, as far as SI's chat touches it. It draws the input line the way they do (the
+    prompt mark, a no-break space, what's typed), takes keys in raw mode with bracketed paste, and writes the
+    conversation in their shapes. Like Claude Code 2.1:
+      - a message sent while it works is queued: a queue-operation enqueue in the transcript, and a line under the
+        spinner. Between steps it takes the queue in (a queued_command, and remove absorbed_mid_turn); at the end of a
+        turn, the next one (dequeue, then the message)
+      - Esc while it works stops it, and what was queued goes back into the input line (popAll), unsent
+      - a paste of three lines or more shows as [Pasted text #n +k lines], and an Enter that comes within 0.4 s of a
+        paste or a burst of keys is taken as part of it
+      - a permission question takes the input line's place: a number picks that option at once, Enter the highlighted
+        one, Esc the last (No)
+      - it can be slow to start: until it's ready there's no input line, and what was typed meanwhile is lost
+    Codex is the same without the queue log: its transcript only has the messages it took in.
+    What it does is set in .standin.json in its folder: slow (seconds to start), turns (seconds each turn takes, in
+    order, the last one repeating), step (seconds between steps), absorb (take the queue in mid-turn, default yes),
+    deaf (every key is lost), and do: [{n, busy: seconds} | {n, ask: 1}], each run once, when its n is new. What
+    happened goes to .standin.log beside it, a JSON line per event, for the checks to read."""
+    OPTS = ['Yes', "Yes, and don't ask again for rm commands in this folder", 'No, and tell Claude what to do differently (esc)']
+    SWALLOW = 0.4
+    VALUED = {'--session-id', '--resume', '-r', '--add-dir', '--model', '--permission-mode', '--settings', '--mcp-config', '--append-system-prompt'}
+
+    def __init__(self, name, args):
+        self.name, self.cwd, self.me = name, os.getcwd(), os.environ.get('SI_SESSION', '')
+        self.ctl, self.logf = os.path.join(self.cwd, '.standin.json'), os.path.join(self.cwd, '.standin.log')
+        self.o, self.mt = {}, 0
+        self.read_ctl()
+        self.ran = max([d.get('n', 0) for d in self.o.get('do', [])] or [0])  # what was asked before it started is done
+        self.inp, self.pastes, self.npaste, self.burst, self.pasting, self.pbuf = '', {}, 0, 0.0, False, b''
+        self.queue, self.hist, self.turn, self.menu, self.nturn, self.k, self.prompt = [], [], None, None, 0, 0, None
+        if name == 'claude':
+            sid, words, skip = None, [], False
+            for i, a in enumerate(args):
+                if skip: skip = False; continue
+                if a in self.VALUED:
+                    skip = True
+                    if a in ('--session-id', '--resume', '-r') and i + 1 < len(args): sid = args[i + 1]
+                elif not a.startswith('-'): words.append(a)
+            self.sid = sid or str(uuid.uuid4())
+            # written the first time it has something to say, as Claude Code does
+            self.path = os.path.join(os.path.expanduser('~/.claude/projects'), re.sub(r'[^a-zA-Z0-9]', '-', self.cwd), self.sid + '.jsonl')
+            self.prompt = ' '.join(words) or None
+        else:
+            self.sid, self.path = (args[1], None) if args[:1] == ['resume'] and len(args) > 1 else (None, None)
+            for root, _, files in os.walk(os.path.expanduser('~/.codex/sessions')) if self.sid else ():
+                for f in files:
+                    if self.sid in f: self.path = os.path.join(root, f)
+            if not self.path:
+                self.sid, d = self.sid or str(uuid.uuid4()), time.localtime()
+                self.path = os.path.join(os.path.expanduser('~/.codex/sessions'), time.strftime('%Y/%m/%d', d), f"rollout-{time.strftime('%Y-%m-%dT%H-%M-%S', d)}-{self.sid}.jsonl")
+                self.put({'timestamp': self.stamp(), 'type': 'session_meta', 'payload': {'id': self.sid, 'cwd': self.cwd, 'originator': 'codex_cli_rs'}})
+
+    def stamp(self):
+        t = time.time()
+        return time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(t)) + '.%03dZ' % (int(t * 1000) % 1000)
+
+    def put(self, *rows):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, 'a') as f:
+            for r in rows: f.write(json.dumps(r) + '\n')
+
+    def log(self, ev, **k):
+        with open(self.logf, 'a') as f: f.write(json.dumps({'ev': ev, 'me': self.me, 'agent': self.name, 'sid': self.sid, 't': time.time(), **k}) + '\n')
+
+    def row(self, kind, content):
+        self.k += 1
+        if self.name == 'claude':
+            return {'type': kind, 'uuid': f'{self.sid[:8]}-t{self.k}', 'sessionId': self.sid, 'cwd': self.cwd, 'timestamp': self.stamp(), 'message': {'role': kind, 'content': content}}
+        return {'timestamp': self.stamp(), 'type': 'response_item', 'payload': {'type': 'message', 'role': kind, 'content': [{'type': 'input_text' if kind == 'user' else 'output_text', 'text': content}]}}
+
+    def qop(self, op, content=None, **k):
+        if self.name != 'claude': return  # Codex keeps no log of its queue
+        r = {'type': 'queue-operation', 'operation': op, 'sessionId': self.sid, 'timestamp': self.stamp(), **k}
+        if content is not None: r['content'] = content
+        self.put(r)
+
+    def tool(self, command, what):
+        self.k += 1; tid = f'toolu_s{self.k}'
+        if self.name == 'claude':
+            self.put(self.row('assistant', [{'type': 'tool_use', 'id': tid, 'name': 'Bash', 'input': {'command': command, 'description': what}}]),
+                     self.row('user', [{'type': 'tool_result', 'tool_use_id': tid, 'content': ''}]))
+        else:
+            self.put({'timestamp': self.stamp(), 'type': 'response_item', 'payload': {'type': 'function_call', 'name': 'shell', 'call_id': tid, 'arguments': json.dumps({'command': command.split()})}},
+                     {'timestamp': self.stamp(), 'type': 'response_item', 'payload': {'type': 'function_call_output', 'call_id': tid, 'output': json.dumps({'output': '', 'metadata': {'exit_code': 0}})}})
+        self.hist.append(f'● Bash({command})')
+
+    def said(self, text):
+        mark = '❯' if self.name == 'claude' else '›'
+        self.hist += [(f'{mark} ' if i == 0 else '  ') + l for i, l in enumerate(text.split('\n'))] + ['']
+
+    # turns
+    def begin(self, about, secs=None):
+        if secs is None:
+            T = self.o.get('turns') or [self.o.get('turn', 1.2)]
+            secs = float(T[min(self.nturn, len(T) - 1)]); self.nturn += 1
+        now = time.time()
+        self.turn = {'start': now, 'end': now + secs, 'next': now + float(self.o.get('step', 2.5)), 'about': about}
+
+    def submit(self, text, how='submit'):
+        self.log(how, text=text); self.said(text)
+        self.put(self.row('user', text)); self.begin(text)
+
+    def enqueue(self, text):
+        self.log('enqueue', text=text); self.queue.append(text); self.qop('enqueue', text)
+
+    def step(self):
+        self.turn['next'] = time.time() + float(self.o.get('step', 2.5))
+        self.tool('sleep 1', 'Wait a moment')
+        if self.name == 'claude' and self.o.get('absorb', True) and self.queue:
+            for x in self.queue:
+                self.put({'type': 'attachment', 'isSidechain': False, 'timestamp': self.stamp(),
+                          'attachment': {'type': 'queued_command', 'prompt': x, 'commandMode': 'prompt', 'origin': {'kind': 'human'}, 'humanTurn': True}})
+                self.qop('remove', x, reason='absorbed_mid_turn'); self.log('absorb', text=x); self.said(x)
+            self.queue = []
+
+    def finish(self):
+        about, self.turn = self.turn['about'], None
+        say = f'Done with “{about.splitlines()[0][:48]}”.' if about else 'Done.'
+        self.put(self.row('assistant', [{'type': 'text', 'text': say}] if self.name == 'claude' else say))
+        self.hist += ['● ' + say, '']; self.log('reply', text=say)
+        if self.queue:
+            x = self.queue.pop(0); self.qop('dequeue'); self.submit(x, 'dequeue')
+
+    def interrupt(self):
+        self.turn = None
+        if self.name == 'claude': self.put(self.row('user', [{'type': 'text', 'text': '[Request interrupted by user]'}]))
+        self.hist += ['  ⎿  Interrupted · What should Claude do instead?', '']; self.log('interrupt')
+        if self.queue:
+            j, self.queue = '\n'.join(self.queue), []
+            self.qop('popAll', j); self.log('popAll', text=j)
+            self.inp = j + ('\n' + self.inp if self.inp else '')
+
+    def ask(self):
+        if not self.turn: self.begin('Clear the build folder', 30)
+        self.menu = {'cur': 0}; self.log('menu')
+
+    def pick(self, i):
+        self.menu = None; self.log(['approved', 'approved-always', 'denied'][i], opt=i + 1)
+        if i < 2:
+            self.tool('rm -rf build', 'Clear the build folder')
+            if self.turn: self.turn['end'] = time.time() + 1
+            return
+        if self.name == 'claude': self.put(self.row('user', [{'type': 'text', 'text': '[Request interrupted by user for tool use]'}]))
+        self.hist += ['  ⎿  User rejected the command', '']; self.turn = None
+        if self.queue:
+            x = self.queue.pop(0); self.qop('dequeue'); self.submit(x, 'dequeue')
+
+    # keys
+    def keys(self, b):
+        if self.o.get('deaf'): self.log('deaf', n=len(b)); return
+        buf = b
+        while buf:
+            if self.pasting:
+                i = buf.find(b'\x1b[201~')
+                if i < 0: self.pbuf += buf; return
+                self.pbuf += buf[:i]; buf = buf[i + 6:]; self.pasting = False
+                self.pasted(self.pbuf.decode('utf-8', 'replace')); continue
+            if buf.startswith(b'\x1b[200~'): self.pasting, self.pbuf, buf = True, b'', buf[6:]; continue
+            m = re.match(rb'\x1b[\[O][0-9;]*([A-Za-z~])', buf)
+            if m:
+                buf = buf[m.end():]
+                if self.menu and m.group(1) in (b'A', b'B'): self.menu['cur'] = max(0, min(2, self.menu['cur'] + (1 if m.group(1) == b'B' else -1)))
+                continue
+            c, buf = buf[:1], buf[1:]
+            if c == b'\x1b': self.esc()
+            elif c == b'\r': self.enter()
+            elif c == b'\n': self.inp += '\n'  # Ctrl+J: a new line
+            elif c in (b'\x7f', b'\x08'): self.inp = self.inp[:-1]
+            elif c in (b'\x03', b'\x15'): self.inp, self.pastes = '', {}
+            elif c >= b' ':
+                m = re.match(rb'[^\x00-\x1f\x7f]*', buf); run, buf = c + m.group(0), buf[m.end():]
+                t = run.decode('utf-8', 'replace')
+                if self.menu:
+                    # Claude Code's question takes a number as the answer at once; other keys do nothing
+                    self.log('key-in-menu', text=t)
+                    d = next((ch for ch in t if ch in '123'), None)
+                    if d: self.pick(int(d) - 1)
+                    continue
+                self.inp += t
+                if len(t) > 1: self.burst = time.time()
+
+    def pasted(self, text):
+        text, self.burst = text.replace('\r\n', '\n').replace('\r', '\n'), time.time()
+        if self.menu: self.log('key-in-menu', text=text); return
+        n = text.count('\n') + 1
+        if n >= 3:
+            self.npaste += 1; ph = f'[Pasted text #{self.npaste} +{n - 1} lines]'; self.pastes[ph] = text; self.inp += ph
+        else: self.inp += text
+
+    def enter(self):
+        if self.menu: self.pick(self.menu['cur']); return
+        if time.time() - self.burst < self.SWALLOW: self.log('swallowed'); return
+        text = self.inp
+        for ph, x in self.pastes.items(): text = text.replace(ph, x)
+        text = text.strip()
+        if not text: return
+        self.inp, self.pastes = '', {}
+        if self.turn: self.enqueue(text)
+        else: self.submit(text)
+
+    def esc(self):
+        if self.menu: self.pick(2)
+        elif self.turn: self.interrupt()
+
+    def read_ctl(self):
+        try:
+            mt = os.path.getmtime(self.ctl)
+            if mt == self.mt: return False
+            self.o, self.mt = json.load(open(self.ctl)), mt; return True
+        except (OSError, ValueError): return False
+
+    def commands(self):
+        for d in self.o.get('do', []):
+            if d.get('n', 0) <= self.ran: continue
+            self.ran = d['n']
+            if d.get('busy'):
+                if self.turn: self.turn['end'] = max(self.turn['end'], time.time() + d['busy'])
+                else:
+                    if self.name == 'claude': self.put(self.row('user', '<task-notification>\n<summary>A background task finished</summary>\n</task-notification>'))
+                    self.begin('', d['busy'])
+                self.log('busy', s=d['busy'])
+            if d.get('ask'): self.ask()
+
+    def draw(self):
+        try: w, h = os.get_terminal_size(sys.stdout.fileno())
+        except OSError: w, h = 120, 32
+        top, mid = [f'{self.name} (stand-in for the checks)', ''], []
+        if self.turn:
+            mid = [f'✻ Working… ({int(time.time() - self.turn["start"])}s · esc to interrupt)']
+            mid += [('  ⎿ ' if self.name == 'claude' else '  ↳ ') + q.split('\n')[0] for q in self.queue] + ['']
+        if self.menu:
+            low = ['─' * (w - 1), ' Bash command', '', '   rm -rf build', '   Clear the build folder', '', ' Do you want to proceed?']
+            low += [(' ❯ ' if i == self.menu['cur'] else '   ') + f'{i + 1}. {o}' for i, o in enumerate(self.OPTS)] + ['', ' Esc to cancel']
+        else:
+            L = self.inp.split('\n')
+            box = [('❯' if self.name == 'claude' else '›') + ' ' + L[0]] + ['  ' + l for l in L[1:]]
+            low = ['─' * (w - 1)] + box + ['─' * (w - 1), '  ? for shortcuts'] if self.name == 'claude' else box + ['', '  ⏎ send   ⌃J newline   ⌃C quit']
+        room = max(0, h - len(top) - len(mid) - len(low))
+        out = [l[:w - 1] for l in top + (self.hist[-room:] if room else []) + mid + low][-h:]
+        sys.stdout.write('\x1b[H\x1b[2J' + '\r\n'.join(out)); sys.stdout.flush()
+
+    def run(self):
+        fd = sys.stdin.fileno(); self.log('start')
+        slow = float(self.o.get('slow', 0))
+        if slow:
+            print(f'{self.name} (stand-in for the checks)\n\nStarting…', flush=True)
+            time.sleep(slow)
+            termios.tcflush(fd, termios.TCIFLUSH); self.log('flushed')  # what was typed while it started never reaches it
+        old = termios.tcgetattr(fd); tty.setraw(fd)
+        sys.stdout.write('\x1b[?2004h')  # bracketed paste
+        self.log('ready')
+        if self.prompt: self.submit(self.prompt)
+        self.draw(); seen, drawn, lt = 0.0, 0.0, time.time()
+        try:
+            while True:
+                r, _, _ = select.select([fd], [], [], 0.1)
+                now, change = time.time(), False
+                if r:
+                    b = os.read(fd, 65536)
+                    if not b: break
+                    self.keys(b); change = True
+                if now - seen > 0.25:
+                    seen = now
+                    if self.read_ctl(): self.commands(); change = True
+                if self.turn:
+                    if self.menu: self.turn['end'] += now - lt; self.turn['next'] += now - lt
+                    elif now >= self.turn['end']: self.finish(); change = True
+                    elif now >= self.turn['next']: self.step(); change = True
+                lt = now
+                # a turn redraws its spinner, as the real ones do: the pane keeps showing activity while it works
+                if change or (self.turn and now - drawn > 0.5): self.draw(); drawn = now
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
 def menu(spec):
     m = json.load(open(spec)); opts = m['options']; fd = sys.stdin.fileno(); old = termios.tcgetattr(fd); cur = 0
     def draw():
@@ -339,4 +617,4 @@ def idle_quiet():
     for line in sys.stdin: print(f'> {line.strip()}', flush=True)
 
 if __name__ == '__main__':
-    {'idle': lambda: idle(sys.argv[2], sys.argv[3:]), 'menu': lambda: menu(sys.argv[2])}[sys.argv[1]]()
+    {'idle': lambda: idle(sys.argv[2], sys.argv[3:]), 'menu': lambda: menu(sys.argv[2]), 'tui': lambda: Tui(sys.argv[2], sys.argv[3:]).run()}[sys.argv[1]]()

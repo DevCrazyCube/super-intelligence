@@ -41,11 +41,12 @@ contextBridge.exposeInMainWorld('si', {
   onLook: cb => ipcRenderer.on('look', (_e, l) => cb(l)),
   tmuxList: () => inv('tmux:list'),
   tmux: {
-    start: o => inv('tmux:start', o), send: (name, text, enter) => inv('tmux:send', name, text, enter), keys: (name, key) => inv('tmux:keys', name, key), scroll: (name, n) => inv('tmux:scroll', name, n),
+    start: o => inv('tmux:start', o), send: (name, text, o) => inv('tmux:send', name, text, o), peek: (name, text) => inv('tmux:peek', name, text),
+    keys: (name, key) => inv('tmux:keys', name, key), scroll: (name, n) => inv('tmux:scroll', name, n),
     kill: name => inv('tmux:kill', name), choose: (name, i, label) => inv('tmux:choose', name, i, label), info: () => inv('tmux:info'), watch: list => ipcRenderer.send('tmux:watch', list),
     onState: cb => ipcRenderer.on('tmux:state', (_e, st) => cb(st)),
   },
-  transcript: (agent, cwd, since, sid, have, file) => inv('transcript', agent, cwd, since, sid, have, file),
+  transcript: (agent, cwd, since, sid, have, file, qsince) => inv('transcript', agent, cwd, since, sid, have, file, qsince),
   // the Browser tab: a page in a view of its own over the tab's area, and the pages agents open (browser.js, pages.js)
   web: {
     open: (id, url, root, again) => inv('web:open', id, url, root, again), nav: (id, act) => inv('web:nav', id, act), reload: (id, url) => inv('web:reload', id, url),

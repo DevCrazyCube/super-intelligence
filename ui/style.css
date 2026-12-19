@@ -293,6 +293,8 @@ p code,li code,.ma code,.mu code,.done code,.tile code,.hint code{font-size:.88e
 .mu.q.bad{opacity:1}
 .qn{align-self:flex-end;margin-top:-12px;font-size:12.5px;color:var(--ink3)}
 .qn b{font-weight:700;color:var(--del)}
+.qn .lnk{margin-left:6px;padding:0;border:0;background:none;color:var(--ink2);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.qn .lnk:hover{color:var(--ink)}
 .mu p:last-child,.ma p:last-child{margin:0}
 .ma{font-size:16px;line-height:1.65}
 .ma ul{margin:0 0 10px;padding-left:22px}

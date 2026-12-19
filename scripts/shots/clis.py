@@ -5,7 +5,8 @@
                                            agent's own would; `claude auth status/login` and `codex login [status]`
                                            answer from, and write, a made-up sign-in under $HOME (SI_SIGNED_OUT=1:
                                            signed out); anything else starts
-                                           the stand-in agent (agent.py idle)
+                                           the stand-in agent (agent.py idle), or, in a folder with a
+                                           .standin.json, the one that draws its terminal (agent.py tui)
     clis.py systemctl <args>               does nothing, successfully
     clis.py notify-send <args>             does nothing; prints "default" (Open was clicked) if SI_NOTIFY_CLICK is set
 
@@ -167,7 +168,8 @@ def main(argv):
             return mcp(cmd, args[1:])
         if sign:
             return signin(cmd, args)
-        os.execv(sys.executable, [sys.executable, '-I', os.path.join(HERE, 'agent.py'), 'idle', cmd, *args])
+        mode = 'tui' if cmd in ('claude', 'codex') and os.path.exists('.standin.json') else 'idle'
+        os.execv(sys.executable, [sys.executable, '-I', os.path.join(HERE, 'agent.py'), mode, cmd, *args])
     if cmd == 'notify-send':
         if os.environ.get('SI_NOTIFY_CLICK'):
             print('default')

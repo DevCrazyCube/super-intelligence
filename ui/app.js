@@ -118,11 +118,12 @@ const V={};
    In the app it is Claude Code running in ~/.agents/si/main with a control command for SI (sictl); here it is scripted. */
 const MAIN={};
 const CHIPS=['What needs me?','How is everyone doing?','Which skills do I have?'];
-const talking=()=>!!(MAIN.shown&&MAIN.msgs.length);
+// SI's conversation so far, with what's on its way to it
+const mhas=()=>MAIN.msgs.length+(MAIN.pend||[]).length,talking=()=>!!(MAIN.shown&&mhas());
 const chipsH=()=>talking()?'':CHIPS.map(c=>`<button type="button" class="chip" data-a="mchip" data-v="${esc(c)}">${esc(c)}</button>`).join('');
 const askH=()=>`<form class="mbox glow" id="mf" aria-label="Ask SI"><label class="sr" for="mq">Ask SI</label><div class="att" id="matt">${attH(MAIN,'mattrm')}</div><textarea id="mq" rows="1" placeholder="Ask SI how your agents are doing, or tell it what to do" spellcheck="true">${esc(st.mq||'')}</textarea><div class="abar"><div class="chips" id="mchips">${chipsH()}</div><button type="submit" class="send" id="msend" aria-label="${MAIN.wait?'Stop':'Ask SI'}">${ic(MAIN.wait?'stop':'send')}</button></div></form>`;
 const mthH=(from=0)=>`<div class="col" id="mcol">${chatH(MAIN,from)}</div>`;
-const lunderH=()=>`<button class="lk" data-a="new">${ic('plus')}Start a session</button><button class="lk" data-a="resume">${ic('history')}Resume a session</button>${MAIN.msgs.length&&!talking()?`<button class="lk" data-a="mshow">${ic('chat')}Continue conversation</button>`:''}${MAIN.msgs.length?`<button class="lk" data-a="mnew">${ic('new')}New conversation</button>`:''}`;
+const lunderH=()=>`<button class="lk" data-a="new">${ic('plus')}Start a session</button><button class="lk" data-a="resume">${ic('history')}Resume a session</button>${mhas()&&!talking()?`<button class="lk" data-a="mshow">${ic('chat')}Continue conversation</button>`:''}${mhas()?`<button class="lk" data-a="mnew">${ic('new')}New conversation</button>`:''}`;
 V.home=()=>`<div class="home${talking()?' talk':''}"><div class="htop"><h1 class="sr">SI</h1><div class="hb" id="hb"></div></div><div class="hmid">${talking()?`<div class="mth" id="mth">${mthH()}</div>`:''}${askH()}<div class="lunder">${lunderH()}</div></div></div>`;
 function paintMain(){spotPush();const h=$('.home');if(!h)return;let th=$('#mth');
   // asking drops the box to the bottom, under the conversation; a new conversation lifts it back to the middle
@@ -186,27 +187,36 @@ document.addEventListener('mousedown',e=>{if(SG&&e.target.closest('.sug'))e.prev
 /* SI's popup on the desktop asks through here and shows the same conversation */
 const SPOT={u:0,all:false};
 const spotFrom=()=>{if(SPOT.all)return 0;let k=0;for(let i=0;i<MAIN.msgs.length;i++)if(MAIN.msgs[i].r==='u'&&k++===SPOT.u)return i;return MAIN.msgs.length};
-function spotPush(){if(!APP||!APP.spotThread)return;const from=spotFrom(),n=MAIN.msgs.length-from;
+function spotPush(){if(!APP||!APP.spotThread)return;const from=spotFrom(),n=MAIN.msgs.length-from+(MAIN.pend||[]).length;
   APP.spotThread({html:n?mthH(from):'',wait:!!MAIN.wait,n,older:from>0,total:MAIN.msgs.length})}
 APP&&APP.onSpot&&APP.onSpot({ask:(q,f)=>mainAsk(q,(f||[]).map(x=>({n:'Pasted image',p:x.p,img:1}))),pull:spotPush,
   // read the conversation first, so what came before stays hidden even if this window hasn't shown it yet
   opened:async()=>{if(MAIN.real&&PREF.mainSid){MAIN.sid=MAIN.sid||PREF.mainSid;await pollTranscript(MAIN)}SPOT.u=MAIN.msgs.filter(m=>m.r==='u').length;SPOT.all=false;spotPush()},
-  act:(a,v)=>{if(a==='steps'){const k=+v;MAIN.open.has(k)?MAIN.open.delete(k):MAIN.open.add(k);paintMain()}else if(a==='mnew'){SPOT.u=0;mainNew()}else if(a==='all'){SPOT.all=true;spotPush()}else if(a==='stop')mainStop();else if(a==='choose')choose(MAIN,+v);else if(a==='wview'){const m=[...MAIN.msgs].reverse().find(x=>x.r==='w'&&x.u===v);if(m)webGo(MAIN,m)}}});
+  act:(a,v)=>{if(a==='steps'){const k=+v;MAIN.open.has(k)?MAIN.open.delete(k):MAIN.open.add(k);paintMain()}else if(a==='mnew'){SPOT.u=0;mainNew()}else if(a==='all'){SPOT.all=true;spotPush()}else if(a==='stop')mainStop();else if(a==='choose')choose(MAIN,+v);else if(a==='pend')pendAct(MAIN,v);else if(a==='wview'){const m=[...MAIN.msgs].reverse().find(x=>x.r==='w'&&x.u===v);if(m)webGo(MAIN,m)}}});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function mainAsk(q,att){q=(q||'').trim();const own=!att;att=att||MAIN.att;if(!q&&!att.length)return;if(MAIN.wait){toast('SI is still answering. Stop it, or wait a moment.');return}
   const box=$('#mq');if(box&&own){box.value='';st.mq='';size(box,240);mnPaint(box)}
   // mentions spelled out with the sessions' current titles; nothing that reaches Claude Code starts with # / @ or !
   const qx=q?mnExpand(q,own?'mq':''):'',refs=refsOf(att),full=briefWrap(mnSafe(qx?[qx,refs].filter(Boolean).join(' '):'Attached: '+refs));
-  const img=att.filter(a=>a.img).map(srcOf);MAIN.msgs=[...MAIN.msgs,{...Um(qx),img}];MAIN.pimg=img;if(own){MAIN.att=[];paintAtt(MAIN)}
-  MAIN.wait=true;MAIN.pq=full;MAIN.shown=true;paintMain();
-  if(APP)return mainReal(full);
+  const img=att.filter(a=>a.img).map(srcOf);if(own){MAIN.att=[];paintAtt(MAIN)}
+  MAIN.wait=true;MAIN.shown=true;
+  // in the app it's on its way like any message to an agent (ui/pend.js); the preview's SI answers at once
+  if(APP){const p=addPend(MAIN,full,{show:qx,img});MAIN.pq=full;paintMain();return mainReal(p)}
+  MAIN.msgs=[...MAIN.msgs,{...Um(qx),img}];paintMain();
   const {steps,text,after}=brain(q);
   for(const m of steps){await pause(450);if(!MAIN.wait)return;MAIN.msgs.push(m);paintMain()}
   await pause(520);if(!MAIN.wait)return;const live=A('');live.live=true;MAIN.msgs.push(live);
   for(let i=0;i<text.length&&MAIN.wait;){i=Math.min(text.length,i+3+(Math.random()*4|0));live.x=text.slice(0,i);paintMain();await pause(18)}
   live.live=false;live.x=text;MAIN.wait=false;paintMain();if(after)after()}
-function mainStop(){if(!MAIN.wait)return;MAIN.wait=false;if(MAIN.real&&MAIN.on){if(inTmux(MAIN))APP.tmux.keys(MAIN.tmux,'Escape');else APP.pty.write('main','\x1b')}const l=MAIN.msgs.find(m=>m.live);if(l)l.live=false;paintMain()}
-async function mainNew(){mainStop();if(MAIN.real&&MAIN.on){if(inTmux(MAIN)){await APP.tmux.kill(MAIN.tmux);if(MAIN.pty){APP.pty.kill('main',false);MAIN.pty=0}}else await APP.pty.kill('main',true);MAIN.on=false;tmWatch()}PREF.mainSid=null;savePrefs();MAIN.msgs=[];MAIN.tx=[];MAIN.tf=null;MAIN.tn=0;MAIN.wfrom=null;MAIN.sid=null;paintMain();$('#mq')?.focus()}
+function mainStop(){if(!MAIN.wait)return;MAIN.wait=false;const l=MAIN.msgs.find(m=>m.live);if(l)l.live=false;
+  if(MAIN.real&&MAIN.on){if(!inTmux(MAIN))APP.pty.write('main','\x1b');else{APP.tmux.keys(MAIN.tmux,'Escape');
+    // your question was still queued behind other work: Esc stops that work, and Claude Code puts the question back in
+    // its input line, unsent. Stop meant the work, so the question goes in now, if the input line holds it and nothing else
+    const p=(MAIN.pend||[]).find(x=>x.q==='queued');if(p){MAIN.wait=true;mainResend(p)}}}
+  paintMain()}
+async function mainResend(p){const r=await APP.tmux.send(MAIN.tmux,p.x,{agent:'claude',only:true,wait:3000}).catch(()=>null);
+  if(r&&r.ok&&r.pressed){p.at=r.at;p.ui=Date.now();p.q=null;p.joined=1;if(r.left)p.left=1}else{MAIN.wait=false;await pollTranscript(MAIN)}paintMain()}
+async function mainNew(){MAIN.pend=[];MAIN.pq=null;mainStop();if(MAIN.real&&MAIN.on){if(inTmux(MAIN)){await APP.tmux.kill(MAIN.tmux);if(MAIN.pty){APP.pty.kill('main',false);MAIN.pty=0}}else await APP.pty.kill('main',true);MAIN.on=false;tmWatch()}PREF.mainSid=null;savePrefs();MAIN.msgs=[];MAIN.tx=[];MAIN.tf=null;MAIN.tn=0;MAIN.wfrom=null;MAIN.sid=null;paintMain();$('#mq')?.focus()}
 /* the scripted SI for the preview: it reads the same sessions and skills you see */
 function brain(q){const l=q.toLowerCase(),N=S.filter(needs),Rn=S.filter(s=>s.st==='run'),Rv=S.filter(s=>s.st==='review');
   const where=s=>`**${s.t}** in ${PJ[s.p]?.n||'your home folder'}`;
@@ -239,8 +249,14 @@ async function mainStart(firstQ){if(MAIN.on)return false;const o=await mainPrep(
   const resume=!!(PREF.mainSid&&o.has);if(!resume){PREF.mainSid=crypto.randomUUID();savePrefs()}MAIN.sid=PREF.mainSid;
   MAIN.on=await spawnReal(MAIN,['claude','--add-dir',APP.home,...(resume?['--resume',MAIN.sid]:['--session-id',MAIN.sid]),...(firstQ?[firstQ]:[])]);
   return MAIN.on?!!firstQ:null}
-async function mainReal(q){const used=await mainStart(q);if(used===null){MAIN.wait=false;paintMain();return}if(!used)send(MAIN,q)}
-function mainSettle(){if(!MAIN.wait)return;const k=MAIN.msgs.map(m=>m.r),lu=k.lastIndexOf('u'),la=k.lastIndexOf('a');
+// the first question starts SI's Claude Code, as its first prompt; the rest are typed in
+async function mainReal(p){const t0=Date.now()+(st.skew||0),used=await mainStart(p.x);
+  if(used===null){MAIN.wait=false;p.err="SI's Claude Code didn't start.";paintMain();return}
+  if(used){p.at=t0;p.ui=Date.now();p.n0=(MAIN.tx||[]).length;paintMain()}else sendPend(MAIN,p)}
+function mainSettle(){if(!MAIN.wait)return;
+  // still on its way: SI hasn't got the question yet, let alone answered it
+  if((MAIN.pend||[]).some(p=>!p.err&&!/back|left/.test(PQ.state(p,'claude'))))return;
+  const k=MAIN.msgs.map(m=>m.r),lu=k.lastIndexOf('u'),la=k.lastIndexOf('a');
   if(la>lu&&Date.now()-(MAIN.lastData||0)>(inTmux(MAIN)?2600:1800)){MAIN.wait=false;MAIN.pq=null;paintMain()}}
 setInterval(()=>{if(MAIN.real&&MAIN.sid&&(MAIN.wait||(MAIN.on&&R().v==='home')))pollTranscript(MAIN).then(mainSettle)},1200);
 
@@ -418,7 +434,7 @@ function chatBlocks(s,from=0){const B=[];let g=null;
   if(!from&&s.wfrom==null)s.wfrom=B.length>CHUNK?B[B.length-CHUNK].i:0;
   const wf=from?0:s.wfrom,shown=B.filter(b=>b.i>=wf),hid=B.length-shown.length,out=hid?[{k:'more',sig:''+hid,html:()=>`<button class="more" data-a="more">${ic('history')}Show earlier messages</button>`}]:[];
   out.push(...shown);
-  for(const p of s.pend||[])out.push({k:'q'+p.id,sig:p.err||'',html:()=>pendH(s,p)});
+  for(const p of s.pend||[])out.push({k:'q'+p.id,sig:PQ.state(p,s.ag)+(p.err||''),html:()=>pendH(s,p)});
   const x=(k,html)=>out.push({k,sig:'',html:()=>html});
   if(s.real&&!s.msgs.length&&!s.pend?.length&&!s.main)x('x-empty',`<div class="empty"><b>${s.ag==='claude'||s.ag==='codex'?'Waiting for the first reply':'No chat for this session'}</b><p>${s.ag==='claude'||s.ag==='codex'?`The conversation appears here as ${AG[s.ag].n} writes its transcript. Type below, or use the terminal.`:'Use the terminal.'}</p></div>`);
   if(s.real&&s.st==='approve'){const a=s.ask,term=`data-a="${s.main?'mterm':'tab'}" data-v="term"`;
@@ -427,8 +443,12 @@ function chatBlocks(s,from=0){const B=[];let g=null;
   if(s.busy&&!s.real&&!s.msgs.some(m=>m.live||m.run))x('x-work',`<div class="working"><span class="alive"></span>Working…</div>`);
   if(s.main&&s.wait&&!s.msgs.some(m=>m.live))x('x-mwork',`<div class="mwork"><span class="alive"></span>SI is looking…</div>`);
   return out}
-// what you sent that the agent hasn't taken in yet: your own bubble, quieter, until its transcript has it
-const pendH=(s,p)=>msgH(s,{r:'u',x:p.x}).replace('class="mu','class="mu q'+(p.err?' bad':''))+`<div class="qn${p.err?' bad':''}">${p.err?`<b>Not sent.</b> ${esc(p.err)}`:'Queued'}</div>`;
+// what you sent that the agent hasn't taken in yet: your own bubble, quieter, and under it where it is (ui/pend.js)
+function pendH(s,p){const k=PQ.state(p,s.ag),bad=/notsent|back|left/.test(k),b=msgH(s,{r:'u',x:p.show??p.x,img:p.img});if(k==='took')return b;
+  const act=(a,l)=>`<button type="button" class="lnk" data-a="pend" data-v="${a}:${p.id}">${l}</button>`;
+  const t=k==='notsent'?`<b>Not sent.</b> ${esc(p.err)} ${act('retry','Retry')} ${act('drop','Remove')}`:bad?`<b>Not sent.</b> It's ${k==='back'?'back':'still'} in the input line. ${act('now','Send now')}`
+    :k==='held'?'Sends once you answer the question below':k==='queued'?'Queued':'Sending';
+  return b.replace('class="mu','class="mu q'+(bad?' bad':''))+`<div class="qn${bad?' bad':''}">${t}</div>`}
 function chatH(s,from=0){return chatBlocks(s,from).map(blkH).join('')}
 // paint into a column: keep the blocks that match, rebuild from the first that doesn't. Returns the blocks that are new.
 function paintChat(col,s,from=0){const want=chatBlocks(s,from),have=[...col.children];let i=0;
@@ -508,11 +528,11 @@ const TC={'Next.js':'npx tsc --noEmit','Vite':'npm run build','Node':'npm test',
 function reply(s,t){const p=PJ[s.p],gf=firstFile(p.node)||'README.md',yes=/^(y|yes|ok|okay|go|sure|do it|go ahead|please)\b/i.test(t.trim());
   return [Tm('Search',yes?p.n:kw(t),'3 matches'),Tm('Edit',gf,'+12 −4'),{r:'f',files:[F(gf,12,4,null)]},Tm('Ran',TC[p.stack]||'make test','passed'),A(yes?`Done. I changed \`${gf}\` and the checks pass. The diff is under Changes.`:`Done with “${shorten(t)}”. I changed \`${gf}\` and the checks still pass. The diff is under Changes.`)]}
 function send(s,text){text=mnExpand(text.trim(),'s:'+s.id);if(!text&&!s.att.length)return false;
-  if(ended(s)){const refs=s.att.map(a=>'@'+(/\s/.test(a.p)?`"${a.p}"`:a.p)).join(' ');s.att=[];s.draft='';text=[text,refs].filter(Boolean).join(' ');addPend(s,text);revive(s,text);paintSession(s);return true}
-  if(s.real){const refs=s.att.map(a=>'@'+(/\s/.test(a.p)?`"${a.p}"`:a.p)).join(' ');text=[text,refs].filter(Boolean).join(' ');const p=addPend(s,text);
-    const fail=x=>{if(!p)return;p.err=/session|server/i.test(x)?'Its terminal is gone.':String(x);paintSession(s)};
-    Promise.resolve(inTmux(s)?APP.tmux.send(s.tmux,text):APP.pty.write(s.id,text.replace(/\n/g,'\r')+'\r')).then(r=>{if(r&&r.error)fail(r.error)},er=>fail(er?.message||er));
-    if(s.st==='approve'){s.st='run';paint()}s.att=[];s.draft='';paintSession(s);setTimeout(()=>pollTranscript(s),900);return true}
+  if(s.real){const refs=s.att.map(a=>'@'+(/\s/.test(a.p)?`"${a.p}"`:a.p)).join(' ');s.att=[];s.draft='';text=[text,refs].filter(Boolean).join(' ');
+    // in the chat at once, in order; a session starting again takes it once it's up
+    const p=addPend(s,text);if(ended(s))revive(s,text,p);else if(s.reviving&&p)p.later=1;else if(p)sendPend(s,p);
+    else if(inTmux(s))APP.tmux.send(s.tmux,text,{agent:s.ag}).then(r=>{if(r&&r.error)toast(r.error)},()=>{});else APP.pty.write(s.id,text.replace(/\n/g,'\r')+'\r');
+    paintSession(s);return true}
   if(s.busy){toast('Wait for the agent to finish, or stop it first.');return false}
   const pm=pending(s);if(pm)pm.done=pm.r==='p'?'deny':text;s.msgs.push(Um(text+(s.att.length?`\nAttached: ${s.att.map(a=>a.n).join(', ')}`:'')));s.att=[];s.draft='';
   run(s,pm&&pm.r==='q'?[...pm.on(text),...s.q]:reply(s,text),(pm&&pm.end)||'review');return true}
@@ -534,9 +554,10 @@ function xtermFor(s){if(s.xt)return s.xt;if(typeof Terminal==='undefined')return
   const t=new Terminal({fontWeight:'500',fontWeightBold:'700',fontFamily:"'JetBrains Mono', 'Symbols Nerd Font Mono', 'CaskaydiaCove Nerd Font Mono', 'JetBrainsMono Nerd Font Mono', 'FiraCode Nerd Font Mono', ui-monospace, monospace",fontSize:13,lineHeight:1.05,cursorBlink:true,allowProposedApi:true,allowTransparency:true,scrollback:inTmux(s)?0:8000,theme:{background:'rgba(0,0,0,0)',foreground:'#d9d4e6',cursor:'#c084fc',cursorAccent:'#16131c',selectionBackground:'rgba(171,151,255,.32)',black:'#2a2633',red:'#f0768b',green:'#6fd39f',yellow:'#f0c070',blue:'#8ea2f7',magenta:'#c49af5',cyan:'#6fc7d9',white:'#d9d4e6',brightBlack:'#5f5970',brightRed:'#ff9aab',brightGreen:'#8ee6b6',brightYellow:'#ffd896',brightBlue:'#adbcff',brightMagenta:'#dbb8ff',brightCyan:'#94deec',brightWhite:'#f6f3fb'}});
   const fit=new FitAddon.FitAddon();t.loadAddon(fit);s.fit=fit;s.xel=document.createElement('div');s.xel.style.height='100%';t.onData(d=>termWrite(s,d));
   // inside tmux xterm has no history of its own and turns the wheel into ↑ and ↓, which the agent takes as keys: Claude
-  // Code walks back through your earlier messages, or moves the pick in a question. Scroll tmux's history instead
+  // Code walks back through your earlier messages, or moves the pick in a question. So the wheel goes to tmux:scroll,
+  // which scrolls tmux's history, or hands it to a full-screen agent that scrolls its own (only then is it 'scrolled')
   if(inTmux(s)){let acc=0,tid=0;t.attachCustomWheelEventHandler(e=>{acc+=e.deltaMode===1?e.deltaY*33:e.deltaY;
-    if(!tid)tid=setTimeout(()=>{tid=0;const n=Math.trunc(acc/33);acc-=n*33;if(!n)return;if(n<0)s.scrolled=1;APP.tmux.scroll(s.tmux,n)},40);e.preventDefault();return false})}
+    if(!tid)tid=setTimeout(()=>{tid=0;const n=Math.trunc(acc/33);acc-=n*33;if(!n)return;APP.tmux.scroll(s.tmux,n).then(r=>{if(n<0&&!(r&&(r.wheel||r.none)))s.scrolled=1})},40);e.preventDefault();return false})}
   // copy and paste as in other terminals: Ctrl+Shift+C and Ctrl+Shift+V, and Ctrl+C copies when text is selected.
   // Ctrl+V still goes to the agent: Claude Code pastes a screenshot with it
   t.attachCustomKeyEventHandler(e=>{if(e.type!=='keydown'||!e.ctrlKey||e.altKey||e.metaKey)return true;const k=e.key.toLowerCase();
@@ -570,27 +591,58 @@ const fitTerms=()=>{for(const s of shown())if(s.real&&s.tab==='term'&&s.fit){try
 addEventListener('resize',fitTerms);
 async function loadDiff(s){s.diffing=1;paintSession(s);const r=await APP.gitDiff(s.cwdAbs);s.diffing=0;s.files=(r.files||[]).map(f=>F(f.path,f.add,f.del,f.diff?f.diff.split('\n'):null,f.isNew));if(s.fi>=s.files.length)s.fi=0;paintSession(s)}
 async function pollTranscript(s){if(!s.real||s.ag==='shell'||s.polling)return;s.polling=1;try{
-  const r=await APP.transcript(s.ag,s.cwdAbs,s.created-5000,s.sid||null,s.tn||0,s.tf||null);
-  if(!r||r.error||(!r.reset&&!r.msgs.length))return;
-  if(r.reset){if(s.main&&!r.total&&s.msgs.length)return;s.tx=r.msgs;s.wfrom=null;s.open=new Set();
-    if(s.gen&&!s.named&&r.first){s.t=ttl(r.first);s.gen=0;saveSessions();paint()}}
-  else s.tx.push(...r.msgs);
-  s.tf=r.file;s.tn=r.total;s.msgs=withNotes(s.tx,s.notes);if(s.pend?.length)settlePend(s);
-  if(s.main&&s.pq){if(s.tx.slice(-30).some(m=>m.r==='u'&&m.x.trim()===s.pq))s.pq=null;else s.msgs=[...s.tx,{...Um(s.pq),img:s.pimg||[]}]}
-  if(s.main)s.msgs=briefMerge(s.msgs);if(s.tab==='chat')paintSession(s);if(s.main&&R().v==='home')paintMain();if(s.main)spotPush()}finally{s.polling=0}}
+  // with messages on their way, Claude Code's log of its queue since the oldest of them comes along
+  const qs=Math.min(...(s.pend||[]).map(p=>p.at??p.t0).filter(t=>t!=null));
+  const r=await APP.transcript(s.ag,s.cwdAbs,s.txSince||s.created-5000,s.sid||null,s.tn||0,s.tf||null,isFinite(qs)?qs-PQ.SLACK:undefined);
+  if(!r||r.error)return;
+  // the transcript's times are the computer's clock; on a phone this one may be off
+  if(typeof r.now==='number')st.skew=r.now-Date.now();
+  s.q=r.queue||null;const fresh=!!(r.reset||r.msgs.length);
+  if(fresh){if(r.reset){if(s.main&&!r.total&&s.msgs.length)return;s.tx=r.msgs;s.wfrom=null;s.open=new Set();
+      if(s.gen&&!s.named&&r.first){s.t=ttl(r.first);s.gen=0;saveSessions();paint()}}
+    else s.tx.push(...r.msgs);
+    s.tf=r.file;s.tn=r.total;s.msgs=withNotes(s.tx,s.notes);if(s.main)s.msgs=briefMerge(s.msgs)}
+  const was=pendSig(s);if(s.pend?.length){s.pend=PQ.settle(s.pend,s.tx||[],s.q);pendWatch(s)}
+  if(s.main)s.pq=s.pend?.length?s.pend[s.pend.length-1].x:null;
+  if(!fresh&&pendSig(s)===was)return;
+  if(s.tab==='chat')paintSession(s);if(s.main&&R().v==='home')paintMain();if(s.main)spotPush()}finally{s.polling=0}}
 setInterval(()=>{for(const s of shown())if(s.real&&s.tab==='chat'&&s.st!=='done')pollTranscript(s)},1500);
-/* messages waiting to be taken in. Claude Code and Codex queue what you type while they work, and only write it to the
-   transcript once they take it; until then it shows in the chat as queued. A message counts as taken in when the
-   transcript holds one more copy of it than it did when it was sent */
-const qnorm=t=>String(t||'').replace(/\s+/g,' ').trim();
-const qsame=(u,k)=>u===k||(u.length>40&&k.length>40&&u.slice(0,60)===k.slice(0,60));
-const qcount=(s,k)=>(s.tx||s.msgs).filter(m=>m.r==='u'&&qsame(qnorm(m.x),k)).length;
-function addPend(s,text){if(s.ag!=='claude'&&s.ag!=='codex')return null;const k=qnorm(text),p={id:++st.nid,x:text,n0:qcount(s,k)};(s.pend||=[]).push(p);return p}
-function settlePend(s){const seen={};s.pend=s.pend.filter(p=>{const k=qnorm(p.x);seen[k]=(seen[k]||0)+1;return qcount(s,k)<p.n0+seen[k]})}
-// the session ended with messages still waiting: the agent never got them
+/* messages on their way (ui/pend.js). Claude Code and Codex queue what you type while they work, and write it to the
+   transcript only once they take it; until then it shows in the chat as yours, with where it is under it */
+function addPend(s,text,o){if(s.ag!=='claude'&&s.ag!=='codex')return null;const p={id:++st.nid,x:text,at:null,...o};(s.pend||=[]).push(p);return p}
+const pendSig=s=>(s.pend||[]).map(p=>p.id+PQ.state(p,s.ag)+(p.err||'')).join('|');
+const pendPaint=s=>{if(s.main){paintMain();if(s.tab==='chat')paintSession(s)}else paintSession(s)};
+/* type it into the agent's terminal. Never into a question (one held behind it waits too), and in order: SI's main
+   process sends one message to a session at a time, waits for the agent's input line, and says when it began, by the
+   computer's clock, so its copy can be told from an earlier one with the same words */
+async function sendPend(s,p,o={}){if(!APP||!p)return;
+  Object.assign(p,{err:null,left:0,seen:0,gone:0,q:null,at:null,t0:null,pk:0,later:0});
+  if(s.pend.slice(0,s.pend.indexOf(p)).some(x=>x.held)||(!o.force&&s.st==='approve')){p.held=true;pendPaint(s);return}
+  p.held=false;p.t0=Date.now()+(st.skew||0);pendPaint(s);let r;
+  if(!inTmux(s)){APP.pty.write(s.id,p.x.replace(/\n/g,'\r')+'\r');r={ok:true}}
+  else r=await APP.tmux.send(s.tmux,p.x,{agent:s.ag,wait:o.wait,again:o.again}).catch(e=>({error:e?.message||String(e)}));
+  if(!s.pend?.includes(p))return;
+  if(!r||r.error)p.err=/session|server|gone/i.test(r?.error||'')?'Its terminal is gone.':String(r?.error||"SI couldn't type it in.");
+  else if(r.held)p.held=true;
+  else{p.at=r.at||Date.now()+(st.skew||0);p.ui=Date.now();p.n0=(s.tx||[]).length;if(r.left)p.left=1}
+  pendPaint(s);setTimeout(()=>pollTranscript(s),700)}
+// the question is answered: what waited behind it goes in, oldest first (each is on its way to the main process
+// before the next starts; a new question holds the rest there)
+function pendRelease(s){for(const p of (s.pend||[]).filter(x=>x.held)){p.held=false;sendPend(s,p,{force:true})}}
+// typed in, and nothing heard of it since: what the agent's screen shows
+function pendWatch(s){if(!APP.tmux.peek||!inTmux(s))return;const now=Date.now();
+  for(const p of s.pend||[])if(PQ.due(p,now)){p.peeking=1;APP.tmux.peek(s.tmux,p.x).then(r=>{p.peeking=0;const k=PQ.state(p,s.ag);PQ.judge(p,r,Date.now(),AG[s.ag].n);if(PQ.state(p,s.ag)!==k)pendPaint(s)},()=>{p.peeking=0;p.pk=Date.now()})}}
+// Retry, Send now (what's in the input line is this message: only Enter is missing) and Remove
+function pendAct(s,v){const [a,id]=v.split(':'),p=(s.pend||[]).find(x=>String(x.id)===id);if(!p)return;
+  if(a==='drop'){s.pend.splice(s.pend.indexOf(p),1);if(s.main)s.pq=null;pendPaint(s);return}
+  // SI's own Claude Code starts again with it, as its first prompt
+  if(s.main){MAIN.wait=true;if(!MAIN.on){p.err=null;pendPaint(s);mainReal(p);return}}
+  if(ended(s)){p.err=null;revive(s,p.x,p);pendPaint(s);return}
+  sendPend(s,p,{again:a==='now'})}
 // SI's own notes in a session's chat (its AI was removed, say), each after the transcript message it came after
 const withNotes=(tx,N)=>{if(!N||!N.length)return tx;const o=[],ns=[...N].sort((a,b)=>a.at-b.at);let j=0;for(let i=0;i<=tx.length;i++){while(j<ns.length&&ns[j].at<=i)o.push({r:'n',x:ns[j++].x});if(i<tx.length)o.push(tx[i])}return o};
-const lostPend=(s,why='The session stopped before it got this.')=>(s.pend||[]).forEach(p=>{if(!p.err)p.err=why});
+// the session ended with messages still waiting: the agent never got them
+const lostPend=(s,why='The session stopped before it got this.')=>(s.pend||[]).forEach(p=>{if(!p.err){p.err=why;p.held=false;p.later=0}});
 function saveSessions(){if(!APP)return;APP.sessions.save(S.filter(s=>s.real).slice(0,40).map(s=>({id:s.id,ag:s.ag,p:s.p,t:s.t,br:s.br,wt:s.wt,cwd:s.cwd,cwdAbs:s.cwdAbs,tmux:s.tmux,sid:s.sid||null,foreign:s.foreign||0,named:s.named||0,grp:GR[s.grp]?s.grp:null,gi:GR[s.grp]?GR[s.grp].ids.indexOf(s.id):0,created:s.created,ai:s.ai||null,aiN:s.aiN||null,notes:s.notes?.length?s.notes.slice(-20):undefined,st:s.st==='done'?'done':'run',web:s.web?{u:s.web.u,t:s.web.t,k:s.web.k}:null})))}
 // a phone looking in (or the computer, seen from the phone) saved its sessions: take in the ones it started, the names it
 // gave, and drop the ones it deleted. Nothing is killed here: the side that deleted a session ended it
@@ -605,28 +657,35 @@ const absOf=path=>path==='~'?APP.home:path.startsWith('~/')?APP.home+path.slice(
 const inTmux=s=>!!(st.tools.tmux&&s.tmux);
 const tmKickSoon=()=>setTimeout(tmWatch,300);
 async function spawnReal(s,args,attach){
-  if(inTmux(s)){if(!attach){const o={id:s.id,name:s.tmux,cwd:s.cwdAbs,args,cols:120,rows:32};let r=await APP.tmux.start({...o,ai:s.ai||null});if(r.gone&&s.ai){aiGone(s);saveSessions();r=await APP.tmux.start(o)}if(r.error){s.st='done';s.msgs=[...s.msgs,{r:'n',x:r.error}];toast(r.error);paint();return false}}
+  if(inTmux(s)){if(!attach){const o={id:s.id,name:s.tmux,cwd:s.cwdAbs,args,cols:120,rows:32};let r=await APP.tmux.start({...o,ai:s.ai||null});if(r.gone&&s.ai){aiGone(s);saveSessions();r=await APP.tmux.start(o)}if(r.error){s.st='done';s.msgs=[...s.msgs,{r:'n',x:r.error}];toast(r.error);paint();return false}s.existed=!!r.existed}
     tmWatch();if(paneOf(s)&&s.tab==='term')attachTerm(s);return true}
   const t=xtermFor(s),o={id:s.id,cwd:s.cwdAbs,args,tmux:null,attach:false,cols:t?.cols||120,rows:t?.rows||32};let r=await APP.pty.spawn({...o,ai:s.ai||null});if(r.gone&&s.ai){aiGone(s);saveSessions();r=await APP.pty.spawn(o)}
   if(r.error){s.st='done';s.msgs=[...s.msgs,{r:'n',x:r.error}];toast(r.error);paint();return false}return true}
 // a session whose terminal is gone (SI or the computer restarted) picks up where it left off: the same conversation,
 // in a new tmux session of the same name. What you wrote goes along: to Claude Code as part of its start, to the others
 // once they're up
-async function revive(s,text=''){if(!APP||!ended(s)||s.reviving)return;
-  if(s.sid){const dup=S.find(x=>x!==s&&x.real&&x.sid===s.sid&&x.st!=='done');if(dup){go('session-'+dup.id);toast('That conversation is open here already');return}}
+async function revive(s,text='',p=null){if(!APP||!ended(s)||s.reviving){if(p&&s.reviving)p.later=1;return}
+  if(s.sid){const dup=S.find(x=>x!==s&&x.real&&x.sid===s.sid&&x.st!=='done');if(dup){if(p)p.err='That conversation is open in another session.';go('session-'+dup.id);toast('That conversation is open here already');return}}
   const res=canResume(s),args=s.ag==='shell'?[]:s.ag==='claude'&&res?['claude','--resume',s.sid,...(text?[text]:[])]:s.ag==='codex'&&res?['codex','resume',s.sid]:[AG[s.ag].cmd];
   s.reviving=1;if(s.xt){try{s.xt.dispose()}catch{}s.xt=null;s.xel=null;s.fit=null;s.opened=0}s.pty=0;s.st='run';s.ended=0;s.since=Date.now();s.ask=null;paint();
-  const ok=await spawnReal(s,args);s.reviving=0;if(!ok){lostPend(s,"SI couldn't start the session again.");paint();return}
-  if(text&&!(s.ag==='claude'&&res))setTimeout(()=>APP.tmux.send(s.tmux,text),s.ag==='shell'?400:3000);
+  // started afresh, it's a new conversation, in a file of its own: the one to read is one written from now on, not the
+  // one it wrote until it ended (perhaps only a moment ago)
+  const t0=Date.now()+(st.skew||0);if(!res&&s.ag!=='shell')s.txSince=t0-500;const ok=await spawnReal(s,args);s.reviving=0;if(!ok){lostPend(s,"SI couldn't start the session again.");paint();return}
+  // Claude Code got it as its first prompt (unless its tmux session was still there, and took no prompt); anything
+  // else is typed in once the agent shows its input line
+  if(p&&s.ag==='claude'&&res&&!s.existed){p.at=t0;p.ui=Date.now();p.n0=0}else if(p)sendPend(s,p,{wait:45000});
+  else if(text)setTimeout(()=>APP.tmux.send(s.tmux,text,{agent:s.ag}),s.ag==='shell'?400:3000);
+  for(const q of (s.pend||[]).filter(x=>x.later))sendPend(s,q,{wait:45000});
   saveSessions();tmWatch();if(paneOf(s))setTab(s);toast(res?'Resumed':'Started again');if(s.ag!=='shell')setTimeout(()=>pollTranscript(s),1500)}
 // what SI keeps an eye on: every running tmux session, SI's own included
 const tmWatch=()=>{pgWatch();return APP&&st.tools.tmux&&APP.tmux.watch([...S,MAIN].filter(s=>s.real&&s.tmux&&(s.main||s.st!=='done')).map(s=>({id:s.id,name:s.tmux})))};
 APP&&APP.tmux.onState(L=>{for(const id in L){const s=SS[id],x=L[id];if(!s)continue;
-  if(!x.alive){if(s.main){if(s.on){s.on=false;if(s.wait){s.wait=false;s.msgs=[...s.msgs,{r:'n',x:"SI's Claude Code session ended. Ask again to start it."}]}paintMain()}}
+  if(!x.alive){if(s.main){if(s.on){s.on=false;lostPend(s,"SI's Claude Code session ended before it got this.");if(s.wait){s.wait=false;s.msgs=[...s.msgs,{r:'n',x:"SI's Claude Code session ended. Ask again to start it."}]}paintMain()}}
     else if(s.st!=='done'){s.st='done';s.ended=Date.now();lostPend(s);saveSessions();paint()}tmWatch();continue}
   s.lines=x.lines;if(x.act)s.lastData=Math.max(s.lastData||0,x.act);webScreen(s,x.urls);const had=JSON.stringify(s.ask||0);s.ask=x.ask||null;
   if(x.asking&&s.st==='run'){s.st='approve';s.since=Date.now();paint();alertNeed(s)}else if(!x.asking&&s.st==='approve'){s.st='run';paint()}
-  else if(had!==JSON.stringify(s.ask||0)){if(s.main){paintMain();spotPush()}else paintSession(s)}}});
+  else if(had!==JSON.stringify(s.ask||0)){if(s.main){paintMain();spotPush()}else paintSession(s)}
+  if(!x.asking)pendRelease(s)}});
 APP&&APP.pty.onData((id,d)=>{const s=SS[id];if(!s)return;if(s.xt)s.xt.write(d);if(inTmux(s))return;s.lastData=Date.now();if(!s.xt)s.buf=((s.buf||'')+d).slice(-200000);feed(s,d)});
 APP&&APP.pty.onExit((id,code)=>{const s=SS[id];if(!s)return;if(inTmux(s)){s.pty=0;tmKickSoon();return}if(s.main){s.on=false;s.st='run';if(s.wait){s.wait=false;s.msgs.push({r:'n',x:`SI's Claude Code session ended${code?` with exit code ${code}`:''}. Ask again to start it.`})}if(s.xt)s.xt.write('\r\n\x1b[2m[SI ended]\x1b[0m\r\n');paintMain();return}s.st='done';s.ended=Date.now();lostPend(s);s.msgs.push({r:'n',x:`The session ended${code?` with exit code ${code}`:''}.`});if(s.xt)s.xt.write('\r\n\x1b[2m[session ended]\x1b[0m\r\n');saveSessions();paint()});
 
@@ -763,7 +822,7 @@ async function startSession(o){const p=PJ[o.pid]||ensureProject(ROOT),id=(APP?'r
     S.unshift(s);SS[id]=s;if(o.quiet)paint();else{closeModal();go('session-'+id)}
     if(ag==='claude'&&self.crypto?.randomUUID)s.sid=o.sid||crypto.randomUUID();
     const args=o.args||(ag==='shell'?[]:[AG[ag].cmd,...(s.sid?['--session-id',s.sid]:[]),...(q?[q]:[])]);
-    if(await spawnReal(s,args)){if(ag==='shell'&&q&&!o.args){if(inTmux(s))APP.tmux.send(s.tmux,q);else setTimeout(()=>APP.pty.write(id,q+'\r'),400)}if(!o.quiet)toast('Session started');saveSessions();return id}return}
+    if(await spawnReal(s,args)){if(ag==='shell'&&q&&!o.args){if(inTmux(s))APP.tmux.send(s.tmux,q,{agent:'shell'});else setTimeout(()=>APP.pty.write(id,q+'\r'),400)}if(!o.quiet)toast('Session started');saveSessions();return id}return}
   S.unshift(s);SS[id]=s;p.ago=0;if(o.quiet)paint();else{closeModal();go('session-'+id);toast('Session started')}
   if(ag==='shell'){s.term=[['dim',`New shell in ${s.wt||s.cwd||p.path}`]];if(q)shellCmd(s,q);return id}
   if(q){s.msgs.push(Um(q));run(s,[Tm('Read',p.amd||'README.md',p.amd?'38 lines':'52 lines'),Tm('Search','project files','24 files'),A(`I've read ${p.amd?`the project's ${p.amd}`:"the README; there's no AGENTS.md here yet"} and looked around ${p.n}. My plan:\n- find the code this touches\n- make the change${s.wt?` on \`${s.br}\``:''}\n- run the checks before calling it done\nShall I go ahead?`)],'reply')}
@@ -971,6 +1030,7 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'send':{const c=pq(s,'.ci');if(send(s,c.value)){c.value='';size(c)}c.focus()}break;
   case 'stop':stop(s);break;
   case 'revive':revive(s);break;
+  case 'pend':pendAct(b.closest('#mth,#mcol')?MAIN:paneS(b)||R().s,v);break;
   case 'perm':answerPerm(s,v);break;
   case 'ans':answerQ(s,v);break;
   case 'auto':s.auto=!s.auto;paintSession(s);break;

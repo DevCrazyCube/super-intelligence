@@ -14,9 +14,11 @@
 | `ui/ai.js` | AIs: the AI section in Agents, Add AI, and the AI field in New session, with the providers' logos; `app.js` calls in at a few marked places |
 | `ui/setup.js` | SI's first look: its question as the first message in SI's chat, the Memory page's Look around, and what the look did |
 | `ui/web.js` | The Browser tab's bar and states, the View rows in the chat, and when a page is shown |
+| `ui/pend.js` | Where a message sent from the chat is: on its way, queued, held behind a question, taken in, or not sent (no page, so it's tested in plain Node; see below) |
 | `ui/vendor/` | GSAP, three.js, xterm.js and the Figtree and JetBrains Mono fonts, each with its license |
 | `app/main.js` | The Electron main process: files, git, trash, tmux, transcripts, SI's control socket, the desktop window, Hyprland |
 | `app/preload.js` | The `window.si` bridge between the page and the main process |
+| `app/input.js` | Reads an agent's terminal where SI types into it: the question it's asking, its input line, and whether a message is still there (no Electron, so it's tested in plain Node) |
 | `app/connectors.js` | The connector list in `~/.agents/connectors.json`, written into each agent's settings with its own `mcp` command |
 | `app/automations.js` | Sessions on a schedule in `~/.agents/si/automations`, and their systemd user timers |
 | `app/autohost.js` | Builds both with the real system plugged in, and answers the page for them |
@@ -301,6 +303,40 @@ waits that grow and start over, a network change, and no network. `phone.sh` (se
 SSH, hearing pings turned off and on at once, Allow in the phone's Settings, and Test on the computer reaching the
 stand-in. What only a phone can show (the foreground service, the notification, a tap on it, after a restart) has
 its steps in [phone/README.md](../phone/README.md#pings).
+
+```sh
+node scripts/shots/chatsend_unit.mjs              # app/input.js and ui/pend.js, no Electron
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/chatsend.js
+```
+
+What the chat sends to an agent goes through `tmux:send` in `main.js`: one message to a session at a time, out of
+tmux's history view first, never into a question (the message waits, and says so), in a terminal that's new only
+once the agent shows its input line (20 s at most for Claude Code), and with Enter pressed again while the message is still there (a paste can show as a placeholder and take
+the first Enter), three times at most. Then `ui/pend.js` says where it is. A copy in the conversation written after it
+was sent means it's in; Claude Code's own log of its queue (`queue-operation` lines: enqueue, remove, dequeue, and
+popAll when Esc gives the queue back to the input line) says when it's queued or back in the input line; Codex keeps no
+such log, so its screen is read for it. A message with no sign of it anywhere after ten seconds says it wasn't sent,
+with Retry. `chatsend_unit.mjs` checks both modules on screens drawn the way the agents draw them, and on made-up
+conversation and queue lines in Claude Code's shapes; given another copy of SI as its argument, it checks that one.
+
+`chatsend.js` starts its sessions in folders of their own under `~/cs`. A `.standin.json` there makes the stand-in
+(`agent.py tui`, through `clis.py`) draw Claude Code's or Codex's terminal and act like them: busy turns that queue
+what's typed (taken in mid-turn or at the end, with the same transcript lines), Esc while something is queued, a paste
+placeholder that swallows the first Enter, a permission question, a slow start that drops what was typed meanwhile,
+and a terminal that drops every key. What reached it goes to `.standin.log`, so the checks read there what really
+arrived, and the chat for what it shows. It also checks two sessions in one folder and SI's own chat: Stop while SI's
+question is queued behind other work sends it.
+
+```sh
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/scroll.js
+```
+
+The wheel in a session's Terminal goes to `tmux:scroll` in `main.js`, never to the agent as arrow keys (Claude Code
+would walk back through your earlier messages). A program on the alternate screen leaves tmux no history, so when it
+asked for the mouse, as Claude Code does, it gets the wheel itself, as wheel events in the middle of its pane, ten
+notches at most a call; one that didn't ask gets nothing. Anything else scrolls tmux's history view. `scroll.js` runs
+three small programs in the panes, two full screen (with and without the mouse) and a shell with history, and reads
+what reached them.
 
 ```sh
 node scripts/shots/pages_unit.mjs                 # pages.js, no Electron

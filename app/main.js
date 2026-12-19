@@ -22,6 +22,7 @@ app.setName('SI');
 const err = e => ({ error: (e && (e.message || String(e))).replace(HOME, '~') });
 // what agents open, for each session's Browser tab, and the views that show it (pages.js, browser.js)
 const pages = require('./pages');
+const { askOf, inputOf, holds, onScreen } = require('./input');
 const web = require('./browser')({ win: () => win, test: !!process.env.SI_SHOT, zoom: () => shotZoom(), log: (...a) => console.log('console> web', ...a) });
 const absOk = p => typeof p === 'string' && path.isAbsolute(p);
 const run = (cmd, args, opts = {}) => new Promise(res => execFile(cmd, args, { timeout: 15000, maxBuffer: 32 << 20, ...opts }, (e, out, errOut) => res({ code: e ? (e.code ?? 1) : 0, out: String(out || ''), err: String(errOut || '') })));
@@ -604,15 +605,27 @@ function txLine(agent, o, msgs, c) {
   const pend = c.pend || (c.pend = new Map());
   const flush = () => { for (const l of pend.values()) msgs.push(l); pend.clear() };
   const hold = (id, l) => { if (l.mem && id) pend.set(id, l); else msgs.push(l) };
+  // your messages carry when they were written, so the window can tell a message it just sent from an earlier one
+  // with the same words
+  const at = Date.parse(o.timestamp) || 0, cache = c;
   if (agent === 'claude') {
     if (o.isMeta || o.isSidechain) return;
+    // Claude Code's own log of what it queued: enqueue (it's waiting), remove (taken in mid-turn), dequeue (taken in as
+    // the next turn), popAll (Esc put the queue back in the input line, unsent). The window reads where its messages are
+    if (o.type === 'queue-operation') {
+      const x = typeof o.content === 'string' ? o.content : null;
+      if (x && /^\s*<task-notification>/.test(x)) return;
+      const q = cache.queue || (cache.queue = []); q.push({ op: String(o.operation || ''), x, t: at });
+      if (q.length > 400) q.splice(0, q.length - 300);
+      return;
+    }
     if (o.type === 'attachment') {
       // what you typed while it worked: Claude Code queues it and hands it over mid-turn, written as an attachment
       // rather than a message of yours
       const a = o.attachment || {};
       if (a.type === 'queued_command' && !a.isMeta && (a.origin ? a.origin.kind === 'human' : a.commandMode === 'prompt')) {
         const x = typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.filter(b => b && b.type === 'text').map(b => b.text).join('\n') : '';
-        if (x.trim()) msgs.push({ r: 'u', x });
+        if (x.trim()) msgs.push({ r: 'u', x, t: Date.parse(a.timestamp) || at });
       }
       return;
     }
@@ -628,10 +641,12 @@ function txLine(agent, o, msgs, c) {
       const put = x => {
         if (/^\[Request interrupted by user/.test(x)) return msgs.push({ r: 'n', x: 'You stopped it.' });
         if (/^\s*<task-notification>/.test(x)) { const s = (x.match(/<summary>([\s\S]*?)<\/summary>/) || [])[1]; return msgs.push({ r: 'n', x: s ? s.trim().slice(0, 240) : 'A background task finished.' }) }
-        msgs.push({ r: 'u', x });
+        msgs.push({ r: 'u', x, t: at });
       };
-      if (typeof c === 'string') { if (!/^<(command|local-command|system)/.test(c)) put(c) }
-      else if (Array.isArray(c)) for (const b of c) { if (b.type === 'text' && !/^<(command|local-command|system)/.test(b.text)) put(b.text) }
+      // a slash command isn't a message in the chat, but the window needs to know it went in: it goes with the queue log
+      const cmd = x => { const n = (x.match(/<command-name>([^<]*)<\/command-name>/) || [])[1]; if (!n) return; const g = (x.match(/<command-args>([\s\S]*?)<\/command-args>/) || [])[1] || ''; (cache.queue || (cache.queue = [])).push({ op: 'command', x: (n.trim() + ' ' + g.trim()).trim(), t: at }) };
+      if (typeof c === 'string') { if (!/^<(command|local-command|system)/.test(c)) put(c); else cmd(c) }
+      else if (Array.isArray(c)) for (const b of c) { if (b.type === 'text' && !/^<(command|local-command|system)/.test(b.text)) put(b.text); else if (b.type === 'text') cmd(b.text) }
     } else if (o.type === 'assistant' && Array.isArray(c)) {
       for (const b of c) {
         if (b.type === 'text' && b.text.trim()) msgs.push({ r: 'a', x: b.text });
@@ -653,7 +668,7 @@ function txLine(agent, o, msgs, c) {
     if (pend.size) flush();
     const t = (p.content || []).map(b => b.text || '').join('').trim();
     if (!t || /^<(environment_context|user_instructions|permissions)/.test(t)) return;
-    msgs.push({ r: p.role === 'user' ? 'u' : 'a', x: t });
+    msgs.push(p.role === 'user' ? { r: 'u', x: t, t: at } : { r: 'a', x: t });
   } else if (p.type === 'function_call' || p.type === 'custom_tool_call' || p.type === 'local_shell_call') {
     let input = {}; try { input = JSON.parse(p.arguments || p.input || '{}') } catch { input = { command: p.input || '' } }
     if (p.action && p.action.command) input = { command: p.action.command };
@@ -684,15 +699,18 @@ async function txRead(file, agent) {
   if (TX.size > 6) { let old = null; for (const [k, v] of TX) if (!old || v.used < old[1].used) old = [k, v]; TX.delete(old[0]) }
   return c;
 }
-// which file a session writes to; looked up again at most every 15 s when SI doesn't know its id
+// which file a session writes to; looked up again at most every 15 s when SI doesn't know its id (every 2 s while
+// there's none yet, so a new session's first message shows at once)
 async function txFile(agent, cwd, since, sid) {
-  const key = `${agent}|${cwd}|${sid || ''}|${since}`, hit = RES.get(key);
-  if (hit && (hit.f && sid || Date.now() - hit.t < 15000)) return hit.f;
+  const key = `${agent}|${cwd}|${sid || ''}|${since}`, hit = RES.get(key), known = agent === 'claude' && sid && /^[\w-]+$/.test(sid);
+  if (hit && (hit.f && sid || !known && Date.now() - hit.t < (hit.f ? 15000 : 2000))) return hit.f;
   let f = null;
   if (agent === 'claude') {
     const cdir = path.join(HOME, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
-    const known = sid && /^[\w-]+$/.test(sid) ? path.join(cdir, sid + '.jsonl') : null;
-    f = known && await exists(known) ? known : await newest(cdir, since);
+    // a session whose id SI knows writes to that file and no other, and Claude Code makes it only once there's something
+    // to write: until then there's nothing to read. The newest file in the folder meanwhile was another session's
+    // conversation, shown in this one's chat and kept for good. Looking again costs one stat, so it isn't put off
+    f = known ? (await exists(path.join(cdir, sid + '.jsonl')) ? path.join(cdir, sid + '.jsonl') : null) : await newest(cdir, since);
   } else if (agent === 'codex') {
     const d = new Date(), day = n => { const x = new Date(d - n * 864e5); return path.join(HOME, '.codex', 'sessions', String(x.getFullYear()), String(x.getMonth() + 1).padStart(2, '0'), String(x.getDate()).padStart(2, '0')) };
     f = sid ? await codexFile(sid) : null;
@@ -708,18 +726,21 @@ async function transcriptOf(agent, cwd, since, sid) {
   try {
     const file = await txFile(agent, cwd, since, sid);
     if (!file) return { msgs: [] };
-    return { msgs: (await txRead(file, agent)).msgs, file };
+    const c = await txRead(file, agent);
+    return { msgs: c.msgs, file, queue: c.queue || [] };
   } catch (e) { return err(e) }
 }
-// the window says what it already has, and gets only what's new (or everything, when the file changed)
-ipcMain.handle('transcript', async (_e, agent, cwd, since, sid, have, hfile) => {
-  const r = await transcriptOf(agent, cwd, since, sid);
-  if (r.error || !r.file) return r.error ? r : { total: 0, msgs: [], reset: !!hfile, file: null };
+// the window says what it already has, and gets only what's new (or everything, when the file changed). With qsince
+// (its oldest message on the way), Claude Code's queue log from then on comes along; now is this computer's clock
+ipcMain.handle('transcript', async (_e, agent, cwd, since, sid, have, hfile, qsince) => {
+  const r = await transcriptOf(agent, cwd, since, sid), now = Date.now();
+  if (r.error || !r.file) return r.error ? r : { total: 0, msgs: [], reset: !!hfile, file: null, now };
   const n = r.msgs.length, reset = r.file !== hfile || !(have <= n);
-  if (!reset) return { file: r.file, total: n, reset: false, msgs: have < n ? r.msgs.slice(have) : [] };
+  const queue = typeof qsince === 'number' ? r.queue.filter(o => o.t >= qsince).slice(-200) : undefined;
+  if (!reset) return { file: r.file, total: n, reset: false, msgs: have < n ? r.msgs.slice(have) : [], queue, now };
   // a very long conversation opens with its most recent part
   const from = Math.max(0, n - 3000), first = r.msgs.find(m => m.r === 'u');
-  return { file: r.file, total: n, reset: true, base: from, msgs: r.msgs.slice(from), first: first ? first.x.slice(0, 200) : '' };
+  return { file: r.file, total: n, reset: true, base: from, msgs: r.msgs.slice(from), first: first ? first.x.slice(0, 200) : '', queue, now };
 });
 
 /* the Browser tab (browser.js). Only the window places, loads and opens its views: a phone can't (remote.js), and the
@@ -772,46 +793,104 @@ const siLook = name => /^si-/.test(name) ? [';', 'set-option', '-t', `=${name}:`
   ';', 'set-option', '-w', '-t', `=${name}:`, 'copy-mode-position-style', 'fg=#8a849a,bg=default'] : [];
 // the wheel in SI's terminal: back through tmux's history (n < 0), forward again (n > 0), or out of it (0). Scrolling
 // forward to the end leaves the history by itself
+// A full-screen agent (Claude Code draws on the alternate screen) leaves tmux no history at all; when it asked for
+// the mouse it scrolls its own view, so it gets the wheel itself, as SGR wheel events in the middle of its pane.
+// One that didn't ask gets nothing: arrows would walk back through its earlier messages
 ipcMain.handle('tmux:scroll', async (_e, name, n) => {
   if (!TNAME.test(name || '') || typeof n !== 'number') return err('Bad session');
   const t = `=${name}:`, k = String(Math.min(400, Math.abs(n | 0)));
+  if (n) {
+    const p = await run('tmux', ['display', '-p', '-t', t, '#{alternate_on} #{mouse_any_flag}#{mouse_button_flag}#{mouse_standard_flag} #{mouse_sgr_flag} #{pane_width} #{pane_height} #{pane_in_mode}']);
+    const [alt, wants, sgr, w, h, inMode] = String(p.out || '').trim().split(' ');
+    if (!p.code && alt === '1' && inMode !== '1') {
+      if (!/1/.test(wants || '')) return { ok: true, none: true };
+      // a wheel notch is about three lines; at most ten notches per call
+      const x = Math.max(1, Math.round((+w || 80) / 2)), y = Math.max(1, Math.round((+h || 24) / 2)), b = n < 0 ? 64 : 65;
+      const ev = sgr === '1' ? `\x1b[<${b};${x};${y}M` : '\x1b[M' + String.fromCharCode(32 + b, 32 + Math.min(x, 223), 32 + Math.min(y, 223));
+      const hex = [...Buffer.from(ev.repeat(Math.min(10, Math.max(1, Math.round(Math.abs(n) / 3)))), 'latin1')].map(c => c.toString(16).padStart(2, '0'));
+      await run('tmux', ['send-keys', '-t', t, '-H', ...hex]);
+      return { ok: true, wheel: true };
+    }
+  }
   if (n < 0) await run('tmux', ['copy-mode', '-e', '-t', t, ';', 'send-keys', '-t', t, '-X', '-N', k, 'scroll-up']);
   else if (n > 0) await run('tmux', ['send-keys', '-t', t, '-X', '-N', k, 'scroll-down']);
   else await run('tmux', ['send-keys', '-t', t, '-X', 'cancel']);
   return { ok: true };
 });
-// type a message and press Enter; several lines go in as one paste, so they arrive whole
-ipcMain.handle('tmux:send', async (_e, name, text, enter = true) => {
+/* type a message and press Enter; several lines go in as one paste, so they arrive whole. Messages to one session go
+   one at a time, so two sent together never mix their keys. The window says which agent it is ({agent}); an older
+   window (a phone not updated yet) passes only whether to press Enter */
+const SENDQ = new Map();
+ipcMain.handle('tmux:send', (_e, name, text, o) => {
   if (!TNAME.test(name || '') || typeof text !== 'string' || text.length > 200000) return err('Bad session');
-  const t = `=${name}:`;
-  if (/[\r\n]/.test(text)) {
+  const p = (SENDQ.get(name) || Promise.resolve()).then(() => typeTo(name, text, o && typeof o === 'object' ? o : { enter: o !== false, old: true })).catch(e => err(e));
+  SENDQ.set(name, p); p.then(() => { if (SENDQ.get(name) === p) SENDQ.delete(name) });
+  return p;
+});
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// what comes back: {ok, at: when it started (this computer's clock, which the transcript's times are in), left: still
+// in the input line after Enter}, {held} when a question is open, or {error}
+async function typeTo(name, text, o) {
+  const t = `=${name}:`, at = Date.now(), agent = typeof o.agent === 'string' ? o.agent : null, enter = o.enter !== false;
+  // Claude Code and Codex: the window shows where the message is, and holds it behind a question. A shell gets keys as is
+  const m = await run('tmux', ['display-message', '-p', '-t', t, '#{pane_in_mode} #{session_created}']);
+  if (m.code) return { error: (m.err || '').trim() || 'Its terminal is gone.' };
+  const [mode, made] = m.out.trim().split(' ');
+  // you scrolled back in SI's terminal: in tmux's history view the keys would move through the history instead
+  if (mode === '1') await run('tmux', ['send-keys', '-t', t, '-X', 'cancel']);
+  const tui = agent === 'claude' || agent === 'codex', checks = agent !== 'shell';
+  let inp = null, typed = true;
+  if (checks) {
+    // a question on screen takes keys as its answer (a digit picks that option, Enter the highlighted one), so nothing
+    // is ever typed into one. An agent still starting has no input line, and loses what's typed meanwhile: wait for it,
+    // as long as its terminal is that new. One up for longer that shows none draws it some way SI doesn't know: it's
+    // typed in at once, as it always was, and the window looks afterwards whether it got there
+    const wait = Math.min(60000, Math.max(0, o.wait != null ? +o.wait || 0 : agent === 'claude' ? 20000 : tui ? 3000 : 0));
+    const until = o.only ? Date.now() + wait : Math.min(Date.now() + wait, (+made || 0) * 1000 + wait);
+    for (;;) {
+      const cap = await capture(name); if (cap == null) return { error: 'Its terminal is gone.' };
+      if (askOf(cap)) return tui && !o.old ? { held: true } : { error: "It's asking a question. Answer it in Terminal first." };
+      inp = inputOf(cap);
+      if (inp != null && (!o.only || holds(inp, text, true)) || Date.now() >= until) break;
+      await sleep(250);
+    }
+    // after a Stop: only press Enter, and only when the input line holds exactly this message
+    if (o.only) { if (!holds(inp, text, true)) return { ok: true, at, pressed: false }; typed = false }
+    // Send now: the message is in the input line already, and only the Enter is missing
+    else if (o.again && holds(inp, text)) typed = false;
+  }
+  if (typed && /[\r\n]/.test(text)) {
     const b = 'si-paste-' + Date.now().toString(36);
     const l = await runIn('tmux', ['load-buffer', '-b', b, '-'], text.replace(/\r\n?/g, '\n')); if (l.code) return { error: (l.err || '').trim() || "Couldn't send that." };
     await run('tmux', ['paste-buffer', '-p', '-d', '-b', b, '-t', t]);
-  } else if (text) { const r = await run('tmux', ['send-keys', '-t', t, '-l', '--', text]); if (r.code) return { error: (r.err || '').trim() || "Couldn't send that." } }
+  } else if (typed && text) { const r = await run('tmux', ['send-keys', '-t', t, '-l', '--', text]); if (r.code) return { error: (r.err || '').trim() || "Couldn't send that." } }
+  let left = false;
   if (enter) {
-    // an agent can take a fast burst of keys for a paste and swallow an Enter that follows it at once: give it a
-    // moment, and if the words are still sitting in its input line afterwards, press Enter once more
-    if (text) await sleep(180);
+    if (text && typed) await sleep(180);
     await run('tmux', ['send-keys', '-t', t, 'Enter']);
-    if (text && await stillTyped(t, text)) await run('tmux', ['send-keys', '-t', t, 'Enter']);
+    // a burst of keys or a paste can take the Enter right after it as its own, and a paste may show as a placeholder
+    // ([Pasted text #1 +2 lines]) rather than the words. While the input line still holds the message, press Enter
+    // again: three times at most, each after a longer wait, and never into a question. Taken in is taken in: once the
+    // input line has let go of it, it isn't pressed again, even should it come back (Esc gives the queue back to it)
+    const still = async () => { const cap = await capture(name); return cap != null && !askOf(cap) && holds(inputOf(cap), text) };
+    if (text && checks) for (const [k, ms] of [450, 700, 1400, 1400].entries()) {
+      let held = true;
+      for (let w = 0; w < ms && held; w += 150) { await sleep(150); held = await still() }
+      if (!held) break;
+      if (k === 3) { left = true; break }
+      await run('tmux', ['send-keys', '-t', t, 'Enter']);
+    }
   }
-  tmKick(1200); return { ok: true };
-});
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-// the input line of Claude Code and Codex: their prompt mark, then a no-break space
-const INPUT = /^\s*[❯›>]\u00a0/;
-async function stillTyped(t, text) {
-  const end = text.replace(/\s+/g, ' ').trim().slice(-24);
-  for (const ms of [350, 500]) {
-    await sleep(ms);
-    const r = await run('tmux', ['capture-pane', '-p', '-J', '-t', t]); if (r.code) return false;
-    const L = r.out.split('\n').filter(l => l.trim()).slice(-8), i = L.findIndex(l => INPUT.test(l));
-    if (i < 0) return false;
-    if (!L.slice(i).join(' ').replace(/\s+/g, ' ').includes(end)) return false;
-  }
-  return true;
+  tmKick(1200); return { ok: true, at, left, pressed: true };
 }
+// is the message still there: in the input line, or elsewhere on the screen (what Codex lists as queued); ready: the
+// agent is up (it shows its input line, or its terminal is a minute old)
+ipcMain.handle('tmux:peek', async (_e, name, text) => {
+  if (!TNAME.test(name || '') || typeof text !== 'string') return err('Bad session');
+  const cap = await capture(name); if (cap == null) return { gone: true };
+  const inp = inputOf(cap), made = +(await run('tmux', ['display-message', '-p', '-t', `=${name}:`, '#{session_created}'])).out.trim() || 0;
+  return { menu: !!askOf(cap), ready: inp != null || Date.now() - made * 1000 > 60000, input: holds(inp, text), screen: onScreen(cap, text) };
+});
 ipcMain.handle('tmux:keys', async (_e, name, key) => { if (!TNAME.test(name || '') || !/^[\w-]{1,12}$/.test(key || '')) return err('Bad key'); await run('tmux', ['send-keys', '-t', `=${name}:`, key]); tmKick(800); return { ok: true } });
 ipcMain.handle('tmux:kill', async (_e, name) => { if (!TNAME.test(name || '')) return err('Bad session'); await run('tmux', ['kill-session', '-t', '=' + name]); tmKick(); return { ok: true } });
 // every tmux session, with the conversation a Claude Code or Codex one is running, so SI can find sessions it lost
@@ -836,33 +915,6 @@ ipcMain.handle('tmux:info', async () => {
   }
   return { list };
 });
-/* is the agent waiting on a choice? Only a live menu counts: numbered options at the very bottom of the pane with exactly
-   one under the cursor. Matching phrases anywhere misfired on commands that merely showed those words. */
-const OPT = /^([❯›>●▶→]\s*)?(\d{1,2})[.)]\s+(.+)$/, RULE = /^[─━═╌┄\-_╭╰]{6,}/;
-function askOf(txt) {
-  const L = txt.split('\n').map(l => l.replace(/^[\s│┃║]+|[\s│┃║]+$/g, '')).slice(-48);
-  let end = -1;
-  for (let i = L.length - 1, seen = 0; i >= 0 && seen < 6; i--) { if (!L[i]) continue; if (OPT.test(L[i])) { end = i; break } seen++ }
-  if (end < 0) { // a plain yes/no question on the last line
-    const last = L.filter(Boolean).pop() || '';
-    return /(\(y\/n\)|\[y\/n\])\s*:?\s*$/i.test(last) ? { q: last.replace(/\s*(\(y\/n\)|\[y\/n\])\s*:?\s*$/i, ''), ctx: '', yn: true, opts: [{ label: 'Yes' }, { label: 'No' }] } : null;
-  }
-  const opts = []; let i = end, gap = 0;
-  for (; i >= 0; i--) {
-    const m = L[i].match(OPT);
-    if (m) { opts.unshift({ n: +m[2], label: m[3].replace(/\s+/g, ' ').trim(), on: !!m[1] }); gap = 0; continue }
-    if (!L[i] || RULE.test(L[i]) || /\?\s*$/.test(L[i]) || ++gap > 2) break; // an option's description line
-  }
-  if (opts.length < 2 || opts.some((o, k) => o.n !== k + 1) || opts.filter(o => o.on).length !== 1) return null;
-  // under a live menu there's at most a key hint; an input line or a new message there means this is old output
-  const foot = L.slice(end + 1).filter(Boolean);
-  if (foot.length > 3 || foot.some(l => /^[❯›>](\s|$)/.test(l) || /^●/.test(l))) return null;
-  let q = '', j = i; for (; j >= 0 && j > i - 10; j--) { if (RULE.test(L[j])) break; if (/\?\s*$/.test(L[j]) || /^(Allow|Approve|Confirm)\b/i.test(L[j])) { q = L[j]; break } }
-  if (/^⎿/.test(q)) return null;
-  const ctx = q ? L.slice(j + 1, i + 1).filter(Boolean) : [];
-  if (q) for (let k = j - 1, up = []; k >= 0 && up.length < 8; k--) { if (RULE.test(L[k]) || /^[❯›>]\s/.test(L[k])) break; if (L[k] || up.length) { up.unshift(L[k]); ctx.unshift(L[k]) } }
-  return { q: q || 'Choose an option', ctx: ctx.join('\n').replace(/\n{3,}/g, '\n\n').trim(), opts: opts.map(({ label, on }) => ({ label, on })) };
-}
 const capture = async name => { const c = await run('tmux', ['capture-pane', '-p', '-J', '-t', `=${name}:`]); return c.code ? null : c.out };
 // pick an option the way a person would: move the cursor, make sure it landed on the right one, then press Enter
 ipcMain.handle('tmux:choose', async (_e, name, i, label) => {

@@ -98,6 +98,9 @@
   // SI's agent: the first message starts it (the stand-in takes it as an argument); the rest go in through tmux the way
   // every message does, and the stand-in writes what reached its input to the conversation
   await askNow('Hello'); await until(() => MAIN.on, 20000); ok('si-started', !!MAIN.on); await w(1500);
+  // Claude Code writes what it was started with to its transcript; the stand-in doesn't, so write it the same way
+  await APP.writeText(`${APP.home}/.claude/projects/${MAIN.cwdAbs.replace(/[^a-zA-Z0-9]/g, '-')}/${MAIN.sid}.jsonl`,
+    JSON.stringify({ type: 'user', sessionId: MAIN.sid, cwd: MAIN.cwdAbs, timestamp: new Date().toISOString(), message: { role: 'user', content: 'Hello' } }) + '\n');
   const want = {
     renamed: 'What is [session: Fix the tunnelling bug · pixel-garden · rpix1] doing?',
     slash: '\u200b/notacommand hello', hash: '\u200b#nothing matches this', bang: '\u200b!ls -la', at: '\u200b@notes.md read it',
