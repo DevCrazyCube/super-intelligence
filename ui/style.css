@@ -718,6 +718,9 @@ html[data-mode=spot],.spotb{background:transparent;overflow:hidden}
 /* pasted images: thumbnails in the box, and in the message once sent */
 .att>span.im{position:relative;height:auto;padding:0;overflow:hidden;border-radius:10px;border:1px solid var(--line2);background:var(--sunk)}
 .att .im img{display:block;width:60px;height:60px;object-fit:cover}
+/* what's on its way to the computer: faded until it's there */
+.att .im.up img,.att>span.up:not(.im){opacity:.45}
+.att .im.up::after{content:'';position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid rgb(255 255 255/.35);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
 .att .im .x{position:absolute;top:3px;right:3px;background:rgb(0 0 0/.55);color:#fff}
 .att .im .x:hover{background:rgb(0 0 0/.75);color:#fff}
 .mbox .att:not(:empty){margin:0 0 10px}

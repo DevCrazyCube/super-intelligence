@@ -8,6 +8,14 @@ const fs = require('fs'), path = require('path');
 const { execFileSync } = require('child_process');
 const [PORT, URL_, OUT, W] = process.argv.slice(2);
 const w = ms => new Promise(r => setTimeout(r, ms));
+// a small PNG (a gradient), for the picture the phone picks
+function picture(wd, ht) {
+  const z = require('zlib'), crc = b => { let c, t = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0 } c = ~0; for (const x of b) c = t[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0 };
+  const chunk = (k, d) => { const l = Buffer.alloc(4), r = Buffer.alloc(4), b = Buffer.concat([Buffer.from(k), d]); l.writeUInt32BE(d.length); r.writeUInt32BE(crc(b)); return Buffer.concat([l, b, r]) };
+  const h = Buffer.alloc(13); h.writeUInt32BE(wd, 0); h.writeUInt32BE(ht, 4); h[8] = 8; h[9] = 2;
+  const raw = Buffer.alloc((wd * 3 + 1) * ht); for (let y = 0; y < ht; y++) for (let x = 0; x < wd; x++) { const o = y * (wd * 3 + 1) + 1 + x * 3; raw[o] = 120 + x; raw[o + 1] = 90 + y; raw[o + 2] = 230 }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', h), chunk('IDAT', z.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 const R = [];
 const check = (name, ok, more) => { R.push({ name, ok: !!ok, ...(more ? { more } : {}) }); console.log((ok ? 'ok   ' : 'FAIL ') + name + (more ? ' ' + JSON.stringify(more) : '')) };
 const tmux = (...a) => execFileSync('tmux', a, { env: { HOME: W + '/home', PATH: '/usr/bin', TMUX_TMPDIR: W + '/tmux', LANG: 'en_US.UTF-8' }, encoding: 'utf8' });
@@ -110,6 +118,38 @@ async function cdp(url) {
   // a session started on the phone shows up in the computer's window
   const sid = await ev(`startSession({ag:'shell',pid:P.find(p=>p.n==='orbit').id,q:'',quiet:true})`);
   check('a session started on the phone runs on the computer', sid && await (async () => { for (let i = 0; i < 40; i++) { await w(250); if (/si-/.test(tmux('ls'))) { if ((JSON.parse(si('status', '--json')).sessions || []).some(s => s.id === sid)) return true } } return false })(), { sid });
+
+  // the paperclip opens the phone's own picker (the app answers the page's file input with it; here the test answers
+  // Chrome's), and a photo and a file go to the computer, next to pasted screenshots, not into the computer's Files
+  const orb = await ev(`S.find(s=>s.t==='Add a dark mode to Settings')?.id`);
+  const png = path.join(W, 'from-the-phone.png'); fs.writeFileSync(png, picture(96, 72));
+  const doc = path.join(W, 'Notes from the phone (v2).pdf'); fs.writeFileSync(doc, Buffer.concat([Buffer.from('%PDF-1.4\n'), require('crypto').randomBytes(3 << 20)]));
+  const pastes = path.join(W, 'home/.agents/si/pastes'), had = new Set(fs.existsSync(pastes) ? fs.readdirSync(pastes) : []);
+  await ev(`go('session-${orb}')`); await w(900);
+  await c.send('DOM.enable'); await c.send('DOM.getDocument', { depth: 0 });
+  await c.send('Page.setInterceptFileChooserDialog', { enabled: true });
+  const chooser = new Promise(r => c.on(m => { if (m.method === 'Page.fileChooserOpened') r(m.params) }));
+  const clip = await ev(`(()=>{const b=document.querySelector('.pane.on .comp [data-a=attach]');if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,label:b.getAttribute('aria-label')}})()`);
+  if (clip) await touch([['touchStart', clip.x, clip.y], ['touchEnd', clip.x, clip.y]]);
+  const fc = await Promise.race([chooser, w(5000).then(() => null)]);
+  check("the paperclip opens the phone's picker, for any file, and leaves the chat where it is", !!fc && fc.mode === 'selectMultiple' && await ev(`PICK.accept`) === '' && await ev(`location.hash`) === '#session-' + orb && clip.label === 'Attach photos or files from this phone', { fc: fc && fc.mode, clip, hash: await ev(`location.hash`) });
+  if (fc) await c.send('DOM.setFileInputFiles', { files: [png, doc], backendNodeId: fc.backendNodeId });
+  await c.send('Page.setInterceptFileChooserDialog', { enabled: false });
+  const att = async () => ev(`(()=>{const a=SS['${orb}'].att,i=document.querySelector('.pane.on .comp .att img');return {a:a.map(x=>({n:x.n,p:x.p,img:x.img,up:!!x.up})),src:i&&i.src.slice(0,5)}})()`);
+  const landed = await until(`SS['${orb}'].att.length===2&&!SS['${orb}'].att.some(x=>x.up)`, 30000), a1 = await att();
+  const fresh = fs.existsSync(pastes) ? fs.readdirSync(pastes).filter(f => !had.has(f)).sort() : [];
+  const [pic, file] = a1.a;
+  check('the photo shows in the box and is saved on the computer, as it was picked', landed && a1.src === 'blob:' && pic.img === 1 && path.dirname(pic.p) === pastes && fs.readFileSync(pic.p).equals(fs.readFileSync(png)), { a1, fresh });
+  check('the file goes next to it under its own name, whole', landed && file && file.img === 0 && file.n === 'Notes from the phone (v2).pdf' && path.basename(file.p) === 'Notes from the phone (v2).pdf' && path.dirname(path.dirname(file.p)) === pastes && fs.readFileSync(file.p).equals(fs.readFileSync(doc)) && fresh.length === 2, { a1, fresh });
+  await w(300); await shot('phone-3-attach');
+  await ev(`(()=>{const c=document.querySelector('.pane.on .comp .ci');c.value='What is in this picture?';document.querySelector('.pane.on .comp [data-a=send]').click()})()`);
+  const sent = await until(`SS['${orb}'].msgs.some(m=>m.r==='u'&&m.x.includes(${JSON.stringify(pic && pic.p || '-')})&&m.x.includes(${JSON.stringify(file ? '@"' + file.p + '"' : '-')})&&m.x.startsWith('What is in this picture?'))`, 30000);
+  check('sent, the message points the agent at both on the computer', sent && await until(`SS['${orb}'].att.length===0`), await ev(`SS['${orb}'].msgs.filter(m=>m.r==='u').map(m=>m.x).slice(-2)`));
+  check('the chat shows the photo in the message', await until(`[...document.querySelectorAll('.pane.on .mu .mimg img')].some(i=>i.src.startsWith('blob:')&&i.complete&&i.naturalWidth===96)`, 10000));
+  // a picture the phone hasn't got (sent from the computer, or before the page reloaded) comes over the line from it
+  check('a picture on the computer comes to the phone to be shown', await ev(`(async()=>{PIMG.clear();const p=${JSON.stringify(pic && pic.p || '-')};document.body.insertAdjacentHTML('beforeend',imgTag(phoneImg(p),'test'));const i=document.body.lastElementChild;for(let k=0;k<60&&!(i.src&&i.complete&&i.naturalWidth);k++)await new Promise(r=>setTimeout(r,100));const ok=i.naturalWidth===96&&i.src.startsWith('blob:');i.remove();return ok})()`));
+  const refused = await ev(`APP.readImage('/etc/passwd')`);
+  check("but only images: the phone can't read other files that way", !!(refused && refused.error), refused);
   await ev(`go('home')`); await w(600);
 
   // pings: the app asked SI where they come from when it reached it (relay.js writes down what the app tells Android)

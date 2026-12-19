@@ -18,7 +18,9 @@ SI's page (WebView) ── /rpc ── this app ── SSH ── si rpc ── 
 - **The app** (`lib/`) serves that page on `127.0.0.1` with a one-time token, and passes the page's `/rpc` lines to
   `si rpc` on the computer over SSH (dartssh2). One SSH connection, pinned to the computer's host key; each page load
   gets its own `si rpc`. It also does what a page can't: the camera for pairing, the key in the Android keystore,
-  the back button, pings and the links in them, reaching the computer again when the phone wakes, and its own updates.
+  the back button, pings and the links in them, reaching the computer again when the phone wakes, its own updates,
+  and Android's picker for the paperclip in a session's box (`Picks.kt`: photos and files go to the computer, a HEIC
+  or very large photo as a JPEG).
 - **On the computer**, `si rpc` joins the running app on its control socket. `app/remote.js` serves the phone's calls
   with the same handlers the window uses, and sends it the same events. Calls that only make sense at the computer
   (a desktop file opener, the folder picker, SI on the desktop, pairing) are refused.

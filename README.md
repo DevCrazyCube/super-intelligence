@@ -335,7 +335,8 @@ the sidebar as a drawer and a row of terminal keys. Nothing runs on the phone; i
 through Tailscale. Pair it in Settings → Phone by scanning the code SI shows; the phone's key can open SI and nothing
 else. Two options there are off until you turn them on: a ping to the phone when a session needs you, which the app
 shows itself, even when it's closed (it goes through ntfy.sh and says only that something does), and keeping the
-computer awake while agents work and it's plugged in.
+computer awake while agents work and it's plugged in. The paperclip in a session's box attaches photos and files from
+the phone: they go to the computer, next to pasted screenshots, and the agent is pointed at them there.
 To install it, see [On your phone](#on-your-phone); how it works, and how to build it: [phone/README.md](phone/README.md).
 
 <img src="docs/edge.svg" alt="" width="100%">
@@ -542,7 +543,7 @@ flowchart LR
   started them on, and to the connectors you add.
 - Where SI keeps things:
   - sessions in `~/.agents/si/sessions.json`, SI's workspace in `~/.agents/si/main`, its notes in
-    `~/.agents/si/memory`, pasted screenshots in `~/.agents/si/pastes`, and the first look's choice and list in
+    `~/.agents/si/memory`, pasted screenshots and what the phone attaches in `~/.agents/si/pastes`, and the first look's choice and list in
     `~/.agents/si/setup`;
   - sessions on a schedule and their runs in `~/.agents/si/automations`, with a timer each in
     `~/.config/systemd/user` (`si-auto-<name>`), and the connector list in `~/.agents/connectors.json`;
@@ -590,7 +591,7 @@ as [SECURITY.md](SECURITY.md) says. Everyone taking part follows the [Code of Co
   sign-in ([#7](https://github.com/DevCrazyCube/super-intelligence/issues/7)), and the briefing seeing your sessions while SI is closed ([#13](https://github.com/DevCrazyCube/super-intelligence/issues/13)).
 - Connectors checked against the real services: each sign-in with each agent ([#9](https://github.com/DevCrazyCube/super-intelligence/issues/9)) and the briefing's tool
   names ([#8](https://github.com/DevCrazyCube/super-intelligence/issues/8)).
-- On the phone: attaching files ([#11](https://github.com/DevCrazyCube/super-intelligence/issues/11)), and a layout for landscape ([#12](https://github.com/DevCrazyCube/super-intelligence/issues/12)).
+- On the phone: a layout for landscape ([#12](https://github.com/DevCrazyCube/super-intelligence/issues/12)).
 
 ## How it is built
 

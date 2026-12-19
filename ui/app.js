@@ -200,7 +200,7 @@ APP&&APP.onSpot&&APP.onSpot({ask:(q,f)=>mainAsk(q,(f||[]).map(x=>({n:'Pasted ima
   opened:async()=>{if(MAIN.real&&PREF.mainSid){MAIN.sid=MAIN.sid||PREF.mainSid;await pollTranscript(MAIN)}SPOT.u=MAIN.msgs.filter(m=>m.r==='u').length;SPOT.all=false;spotPush()},
   act:(a,v)=>{if(a==='steps'){const k=+v;MAIN.open.has(k)?MAIN.open.delete(k):MAIN.open.add(k);paintMain()}else if(a==='mnew'){SPOT.u=0;mainNew()}else if(a==='all'){SPOT.all=true;spotPush()}else if(a==='stop')mainStop();else if(a==='choose')choose(MAIN,+v);else if(a==='pend')pendAct(MAIN,v);else if(a==='wview'){const m=[...MAIN.msgs].reverse().find(x=>x.r==='w'&&x.u===v);if(m)webGo(MAIN,m)}}});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
-async function mainAsk(q,att){q=(q||'').trim();const own=!att;att=att||MAIN.att;if(!q&&!att.length)return;if(MAIN.wait){toast('SI is still answering. Stop it, or wait a moment.');return}
+async function mainAsk(q,att){q=(q||'').trim();const own=!att;att=att||MAIN.att;if(!q&&!att.length||own&&uploading(MAIN))return;if(MAIN.wait){toast('SI is still answering. Stop it, or wait a moment.');return}
   const box=$('#mq');if(box&&own){box.value='';st.mq='';size(box,240);mnPaint(box)}
   // mentions spelled out with the sessions' current titles; nothing that reaches Claude Code starts with # / @ or !
   const qx=q?mnExpand(q,own?'mq':''):'',refs=refsOf(att),full=briefWrap(mnSafe(qx?[qx,refs].filter(Boolean).join(' '):'Attached: '+refs));
@@ -421,7 +421,7 @@ const sum=g=>{const run=g.find(m=>m.run);if(run)return `Running ${run.x}, ${run.
   if(c.Art)pr.push(`published ${c.Art>1?c.Art+' artifact versions':'an artifact'}`);if(c.Doc)pr.push(`wrote in a doc${c.Doc>1?' '+c.Doc+' times':''}`);
   const other=Object.keys(c).filter(k=>!['Read','Search','Edit','Create','Ran','Art','Doc',...MEMK].includes(k));if(other.length)pr.push(`used ${other.join(', ')}`);const t=pr.join(', ');return t.charAt(0).toUpperCase()+t.slice(1)};
 const stp=m=>`<div class="stp"><span class="v">${esc(m.k)}</span>${m.mem==='remember'||m.mem==='forget'?`<span class="nt">${esc(m.x)}</span>`:`<code>${esc(m.x)}</code>`}${m.d?`<span class="m">${esc(m.d)}</span>`:''}${m.o?`<pre>${esc(m.o)}</pre>`:''}</div>`;
-function msgH(s,m){if(m.r==='b')return briefH(m);if(m.r==='f'||flIs(m))return flH(s,m);if(m.r==='u'){const a=ASK.parse(m.x);if(a)return `<div class="mu">${mnShow(esc(a.q))}</div><div class="qn">${askFrom(a)}</div>`;const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>`<img src="${esc(u)}" alt="Image you sent" loading="lazy">`).join('')}</div>`:''}${mnShow(esc(x))}</div>`}
+function msgH(s,m){if(m.r==='b')return briefH(m);if(m.r==='f'||flIs(m))return flH(s,m);if(m.r==='u'){const a=ASK.parse(m.x);if(a)return `<div class="mu">${mnShow(esc(a.q))}</div><div class="qn">${askFrom(a)}</div>`;const {x,L}=userImgs(m);return `<div class="mu${x?'':' only'}">${L.length?`<div class="mimg">${L.map(u=>imgTag(u,'Image you sent')).join('')}</div>`:''}${mnShow(esc(x))}</div>`}
   if(m.r==='a')return `<div class="ma${m.live?' live':''}">${md(m.x)}${m.live?'<span class="caret"></span>':''}</div>`;
   if(m.r==='p')return m.done?`<div class="done">${ic('check')}<span>${DONE[m.done]} <code>${esc(m.x)}</code></span></div>`:`<div class="ask"><h3><span class="dot nd"></span>Allow ${AG[s.ag].n} to run this command?</h3><pre class="cmd">${esc(m.x)}</pre>${m.why?`<p>${esc(m.why)}</p>`:''}<div class="acts"><button class="btn pri" data-a="perm" data-v="allow">Allow</button><button class="btn" data-a="perm" data-v="always">Always allow in ${esc(PJ[s.p].n)}</button><button class="btn gh" data-a="perm" data-v="deny">Deny</button></div></div>`;
   if(m.r==='q')return `<div class="ma">${md(m.x)}</div>${m.done?'':`<div class="opts">${m.o.map((o,i)=>`<button class="btn" data-a="ans" data-v="${i}">${esc(o)}</button>`).join('')}</div>`}`;
@@ -481,7 +481,7 @@ function paintChat(col,s,from=0){const want=chatBlocks(s,from),have=[...col.chil
 document.addEventListener('selectionchange',()=>{if(!getSelection().isCollapsed)return;shown().forEach(x=>{if(x.dirty)paintSession(x)});if(MAIN.dirty)paintMain()});
 const ended=s=>!!(s.real&&s.st==='done'&&!s.main);
 const replyTo=s=>ended(s)?`Write to ${canResume(s)?'resume':'restart'} ${AG[s.ag].n}`:`Reply to ${AG[s.ag].n}`;
-const comp=s=>`<div class="comp"><div class="cbox glow"><div class="att"></div><textarea class="ci" rows="1" placeholder="${replyTo(s)}" aria-label="${replyTo(s)}">${esc(s.draft)}</textarea><div class="crow"><button class="ib" data-a="attach" aria-label="Attach files from Files">${ic('clip')}</button>${s.real?`<span class="mode">${ended(s)?(canResume(s)?'Resumes the session':'Starts it again'):'Sends to the terminal'}</span>`:'<button class="mode" data-a="auto"></button>'}<button class="send" data-a="send"></button></div></div></div>`;
+const comp=s=>`<div class="comp"><div class="cbox glow"><div class="att"></div><textarea class="ci" rows="1" placeholder="${replyTo(s)}" aria-label="${replyTo(s)}">${esc(s.draft)}</textarea><div class="crow"><button class="ib" data-a="attach" aria-label="${PHONE?'Attach photos or files from this phone':'Attach files from Files'}">${ic('clip')}</button>${s.real?`<span class="mode">${ended(s)?(canResume(s)?'Resumes the session':'Starts it again'):'Sends to the terminal'}</span>`:'<button class="mode" data-a="auto"></button>'}<button class="send" data-a="send"></button></div></div></div>`;
 const termHTML=s=>s.real&&s.st==='done'?endH(s):s.real?`<div class="term"><div class="tbar"><span>${st.tools.tmux?`tmux ${esc(s.tmux)}`:'Terminal'}</span><span>${esc(s.cwd||PJ[s.p].path)}</span></div><div class="xt${inTmux(s)?' tm':''}"></div>${PHONE?KEYS:''}</div>`:`<div class="term"><div class="tbar"><span>tmux ${esc(s.tmux)}</span><span>${esc(s.wt||s.cwd||PJ[s.p].path)}</span></div><div class="tout"></div><label class="tin"><span>${s.ag==='shell'?'$':'›'}</span><input class="ti" autocomplete="off" spellcheck="false" aria-label="Type into the terminal" placeholder="${s.ag==='shell'?'Type a command, or help':'Type to the agent; 1, 2 or 3 answers a prompt'}"></label></div>`;
 const canResume=s=>!!(s.sid&&(s.ag==='claude'||s.ag==='codex'));
 const endH=s=>`<div class="tend"><div class="empty"><b>This session has stopped</b><p>Its terminal is gone, for example after a restart. ${canResume(s)?`${AG[s.ag].n} can pick the conversation back up where it left off.`:'It can start again in the same folder.'}</p><button class="btn pri" data-a="revive">${canResume(s)?'Resume':'Start again'}</button></div></div>`;
@@ -547,7 +547,8 @@ const TC={'Next.js':'npx tsc --noEmit','Vite':'npm run build','Node':'npm test',
 function reply(s,t){const p=PJ[s.p],gf=firstFile(p.node)||'README.md',yes=/^(y|yes|ok|okay|go|sure|do it|go ahead|please)\b/i.test(t.trim());
   return [Tm('Search',yes?p.n:kw(t),'3 matches'),Tm('Edit',gf,'+12 −4'),{r:'f',files:[F(gf,12,4,null)]},Tm('Ran',TC[p.stack]||'make test','passed'),A(yes?`Done. I changed \`${gf}\` and the checks pass. The diff is under Changes.`:`Done with “${shorten(t)}”. I changed \`${gf}\` and the checks still pass. The diff is under Changes.`)]}
 function send(s,text){text=mnExpand(text.trim(),'s:'+s.id);if(!text&&!s.att.length)return false;
-  if(s.real){const refs=s.att.map(a=>'@'+(/\s/.test(a.p)?`"${a.p}"`:a.p)).join(' ');s.att=[];s.draft='';text=[text,refs].filter(Boolean).join(' ');
+  // a picture still on its way to the computer stays in the box (only a message from an agent can come meanwhile)
+  if(s.real){const refs=refsOf(s.att.filter(a=>!a.up));s.att=s.att.filter(a=>a.up);s.draft='';text=[text,refs].filter(Boolean).join(' ');
     // in the chat at once, in order; a session starting again takes it once it's up
     const p=addPend(s,text);if(ended(s))revive(s,text,p);else if(s.reviving&&p)p.later=1;else if(p)sendPend(s,p);
     else if(inTmux(s))APP.tmux.send(s.tmux,text,{agent:s.ag}).then(r=>{if(r&&r.error)toast(r.error)},()=>{});else APP.pty.write(s.id,text.replace(/\n/g,'\r')+'\r');
@@ -880,22 +881,48 @@ function closePicker(back){if(!PK)return;const{m,b}=PK;PK=null;b.setAttribute('a
 function pickProj(v){if(!PK)return;const{id,b}=PK;if(PKS[id]){PKS[id].pick(v,b);closePicker(true);return}const p=PJ[v];if(!p)return;$('#'+id).value=v;b.querySelector('span').textContent=p.n;b.setAttribute('aria-label',`Project: ${p.n}`);closePicker(true);$('#'+id).dispatchEvent(new Event('change',{bubbles:true}))}
 
 /* attaching: the paperclip opens Files in a pick mode; what you pick comes back as chips */
-const attH=(s,rm='attrm')=>s.att.map((a,i)=>a.img?`<span class="im" title="${esc(a.p||a.n)}"><img src="${esc(srcOf(a))}" alt="${esc(a.n)}"><button class="x" data-a="${rm}" data-v="${i}" aria-label="Remove image">${ic('x')}</button></span>`:`<span title="${esc(a.p||a.n)}">${ic(a.d?'folder':'file')}${esc(a.n)}<button class="x" data-a="${rm}" data-v="${i}" aria-label="Remove ${esc(a.n)}">${ic('x')}</button></span>`).join('');
+const attH=(s,rm='attrm')=>s.att.map((a,i)=>a.img?`<span class="im${a.up?' up':''}"${a.up?' aria-busy="true"':''} title="${esc(a.p||a.n)}"><img src="${esc(srcOf(a))}" alt="${esc(a.n)}"><button class="x" data-a="${rm}" data-v="${i}" aria-label="Remove image">${ic('x')}</button></span>`:`<span${a.up?' class="up" aria-busy="true"':''} title="${esc(a.p||a.n)}">${ic(a.d?'folder':'file')}${esc(a.n)}<button class="x" data-a="${rm}" data-v="${i}" aria-label="Remove ${esc(a.n)}">${ic('x')}</button></span>`).join('');
 const paintAtt=s=>{const el=s===MAIN?$('#matt'):pq(s,'.comp .att');if(el)el.innerHTML=attH(s,s===MAIN?'mattrm':'attrm')};
 const refsOf=att=>att.map(a=>'@'+(/\s/.test(a.p)?`"${a.p}"`:a.p)).join(' ');
 const fileUrl=p=>'file://'+encodeURI(p).replace(/#/g,'%23').replace(/\?/g,'%3F');
 const srcOf=a=>a.u||fileUrl(a.p);
-/* Ctrl+V a screenshot into SI's box or a session's box: it's saved under ~/.agents/si/pastes and goes with the message */
+/* Ctrl+V a screenshot into SI's box or a session's box: it's saved under ~/.agents/si/pastes and goes with the message.
+   It shows at once, faded until the computer has it; a message waits for that. */
+// what the bytes are, whatever the name says: a phone's picker doesn't always say
+const sniff=b=>b[0]===0x89&&b[1]===0x50?'image/png':b[0]===0xff&&b[1]===0xd8?'image/jpeg':b[0]===0x47&&b[1]===0x49&&b[2]===0x46?'image/gif':b[8]===0x57&&b[9]===0x45&&b[10]===0x42&&b[11]===0x50?'image/webp':'';
+async function addFiles(s,fs,n){
+  for(const f of fs){const im=/^image\/(png|jpeg|webp|gif)$/.test(f.type)||!f.type&&/\.(png|jpe?g|webp|gif)$/i.test(f.name||''),u=im?URL.createObjectURL(f):null;
+    if(!APP){s.att.push({n:n||'Pasted image',p:`pasted-${Date.now().toString(36)}.png`,u,img:1});paintAtt(s);continue}
+    const a={n:n||f.name||'Picture',p:'',u,img:im?1:0,up:1};s.att.push(a);paintAtt(s);
+    const b=new Uint8Array(await f.arrayBuffer()),t=sniff(b),r=t?await APP.savePaste(b,t):await APP.saveFile(b,f.name||'file');
+    if(r.error){toast(r.error);const i=s.att.indexOf(a);if(i>=0)s.att.splice(i,1);if(u)URL.revokeObjectURL(u)}
+    else{a.p=r.path;delete a.up;if(t&&!u)a.u=URL.createObjectURL(f);a.img=t?1:0;if(PHONE&&a.u)PIMG.set(r.path,a.u)}
+    paintAtt(s)}}
+// what you send waits for that (the box keeps your words); a message from an agent (si send) doesn't
+const uploading=s=>s.att.some(a=>a.up)&&(toast('One moment: what you attached is still on its way to the computer.'),true);
 async function pasteImages(e,s){const cd=e.clipboardData;if(!cd||cd.getData('text/plain').trim())return;
   const fs=[...cd.items].filter(i=>i.kind==='file'&&/^image\//.test(i.type)).map(i=>i.getAsFile()).filter(Boolean);if(!fs.length)return;e.preventDefault();
-  for(const f of fs){let p=`pasted-${Date.now().toString(36)}.png`,u=null;
-    if(APP){const r=await APP.savePaste(new Uint8Array(await f.arrayBuffer()),f.type);if(r.error){toast(r.error);continue}p=r.path}else u=URL.createObjectURL(f);
-    s.att.push({n:'Pasted image',p,u,img:1});paintAtt(s)}}
+  addFiles(s,fs,'Pasted image')}
+/* on the phone the paperclip opens the phone's own picker (the app answers the page's file input with it): photos and
+   files from the phone go to the computer, next to pasted screenshots, and the message points the agent at them there.
+   The computer's own files are in Files */
+let PICK=null;
+function phonePick(s){
+  if(!PICK){PICK=document.createElement('input');PICK.type='file';PICK.multiple=true;PICK.hidden=true;document.body.append(PICK);
+    PICK.addEventListener('change',()=>{const t=SS[PICK.dataset.sid],fs=[...PICK.files];PICK.value='';if(t&&fs.length)addFiles(t,fs,'')})}
+  PICK.dataset.sid=s.id;PICK.click()}
+/* the phone's page can't open the computer's files by address: an image there comes over the line once, and stays */
+const PIMG=new Map();
+function phoneImg(p){let u=PIMG.get(p);
+  if(u===undefined){PIMG.set(p,u=null);APP.readImage(p).then(r=>{if(!r||r.error||!r.bytes){PIMG.set(p,'');return}
+    const v=URL.createObjectURL(new Blob([r.bytes],{type:r.type||''}));PIMG.set(p,v);document.querySelectorAll('img[data-p]').forEach(i=>{if(i.dataset.p===p)i.src=v})})}
+  return {p,u:u||''}}
+const imgTag=(u,alt)=>typeof u==='string'?`<img src="${esc(u)}" alt="${alt}" loading="lazy">`:`<img data-p="${esc(u.p)}"${u.u?` src="${esc(u.u)}"`:''} alt="${alt}">`;
 document.addEventListener('paste',e=>{const t=e.target;if(t.id==='mq')pasteImages(e,MAIN);else if(t.classList?.contains('ci')&&paneS(t))pasteImages(e,paneS(t))});
 /* an image in a message you sent: pasted here, or an @path to an image in the transcript */
 const IMGRX=/@(?:"([^"]+\.(?:png|jpe?g|webp|gif))"|(\S+\.(?:png|jpe?g|webp|gif)))/gi;
 function userImgs(m){const L=[...(m.img||[])];let x=m.x||'';
-  if(!L.length&&APP)x=x.replace(IMGRX,(_,a,b)=>{const p=a||b;if(p.startsWith('/')){L.push(fileUrl(p));return ''}return _}).trim();
+  if(!L.length&&APP)x=x.replace(IMGRX,(_,a,b)=>{const p=a||b;if(p.startsWith('/')){L.push(PHONE?phoneImg(p):fileUrl(p));return ''}return _}).trim();
   else if(L.length)x=x.replace(IMGRX,'').trim();
   return {x,L}}
 async function startPick(s){if(!s)return;const n=await resolvePath(s.cwdAbs?tilde(s.cwdAbs):(PJ[s.p]?.path||'~'));fm.pick={sid:s.id};fm.sel=new Set();
@@ -1054,14 +1081,14 @@ document.addEventListener('click',e=>{if(e.target.id==='modal')return closeModal
   case 'mterm':MAIN.tab='term';go('session-main');break;
   case 'bdesk':setBuddy('desk');break;
   case 'bhide':setBuddy('off');break;
-  case 'send':{const c=pq(s,'.ci');if(send(s,c.value)){c.value='';size(c)}c.focus()}break;
+  case 'send':{const c=pq(s,'.ci');if(!uploading(s)&&send(s,c.value)){c.value='';size(c)}c.focus()}break;
   case 'stop':stop(s);break;
   case 'revive':revive(s);break;
   case 'pend':pendAct(b.closest('#mth,#mcol')?MAIN:paneS(b)||R().s,v);break;
   case 'perm':answerPerm(s,v);break;
   case 'ans':answerQ(s,v);break;
   case 'auto':s.auto=!s.auto;paintSession(s);break;
-  case 'attach':startPick(s);break;
+  case 'attach':PHONE?phonePick(s):startPick(s);break;
   case 'attrm':s.att.splice(+v,1);paintAtt(s);break;
   case 'mattrm':MAIN.att.splice(+v,1);paintAtt(MAIN);$('#mq')?.focus();break;
   case 'pkok':finishPick([...fm.sel]);break;
@@ -1149,7 +1176,7 @@ document.addEventListener('keydown',e=>{const t=e.target;
   if(!open&&inFM()&&!t.closest('.launch')&&e.key==='F5'&&APP){e.preventDefault();refresh();return}
   if(!open&&inFM()&&(t===document.body||t.closest('#fm'))&&fmKey(e))return;
   if(e.key==='Escape'){closeModal();document.body.classList.remove('nav');shown().forEach(x=>{if(x.menu){x.menu=false;paintSession(x)}});return}
-  if(t.classList?.contains('ci')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(send(paneS(t),t.value)){t.value='';size(t);mnPaint(t)}}
+  if(t.classList?.contains('ci')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!uploading(paneS(t))&&send(paneS(t),t.value)){t.value='';size(t);mnPaint(t)}}
   else if(t.id==='mq'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();mainAsk(t.value)}
   else if(t.id==='nsq'&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();createSess()}
   else if(t.classList?.contains('ti')&&e.key==='Enter')termEnter(paneS(t),t);

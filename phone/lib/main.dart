@@ -2,7 +2,7 @@
 // desktop's, in a WebView; this app serves it on the phone, and passes its calls over SSH to SI on the computer
 // (lib/core). Only what a page can't do lives here: the camera for pairing, the key in the Android keystore, the back
 // button, pings (Android keeps a line open to them: PingService.kt) and the links in them, reaching the computer
-// again when the phone wakes, and the app's own updates (Updater.kt).
+// again when the phone wakes, the app's own updates (Updater.kt), and the phone's picker for a file input (Picks.kt).
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -101,6 +101,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (p is AndroidWebViewController) {
       await AndroidWebViewController.enableDebugging(false);
       await p.setMediaPlaybackRequiresUserGesture(true);
+      // a file input on the page (the chat's paperclip): the phone's own picker (MainActivity.pick, Picks.kt)
+      await p.setOnShowFileSelector((params) async =>
+          await _android.invokeListMethod<String>('pick', {
+            'multiple': params.mode == FileSelectorMode.openMultiple,
+            'images': params.acceptTypes.isNotEmpty && params.acceptTypes.every((t) => t.startsWith('image/')),
+          }) ??
+          const <String>[]);
     }
     await c.loadRequest(server.page);
     // si://session/<id> from a ping: the one the app opened with, and any that come while it runs

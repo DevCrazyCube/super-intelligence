@@ -15,10 +15,12 @@ import io.flutter.plugin.common.MethodChannel
 
 // What SI on the phone needs from Android itself: links from pings (si://session/<id>), opening links in other apps,
 // going to the background on Back, the phone's name for pairing, the left edge for opening SI's sidebar, pings: the
-// topic they come from (PingService) and whether Android lets SI show them, and the app's own updates (Updater).
+// topic they come from (PingService) and whether Android lets SI show them, the app's own updates (Updater), and the
+// phone's own picker for the chat's paperclip (Picks).
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var asking: MethodChannel.Result? = null
+    private var picking: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +54,8 @@ class MainActivity : FlutterActivity() {
                     // <server>/<topic> while pings are on, null when they're off or the phone forgot the computer
                     "pings" -> { PingService.set(this, call.arguments as? String); result.success(true) }
                     "notices" -> notices(call.arguments as? String ?: "check", result)
+                    // the page's file input: {"multiple": bool, "images": bool}; answers the picked files' addresses
+                    "pick" -> pick(call.argument<Boolean>("multiple") == true, call.argument<Boolean>("images") != false, result)
                     "version" -> result.success(Updater.current(this))
                     // the app's own updates: "state", "auto", "check", "install", or "open" for the release's page
                     "update" -> {
@@ -118,9 +122,39 @@ class MainActivity : FlutterActivity() {
         asking = null
     }
 
+    // Android's own picker: the phone's pictures and files (Google Photos, Downloads, Drive), never the computer's
+    private fun pick(multiple: Boolean, images: Boolean, result: MethodChannel.Result) {
+        picking?.success(emptyList<String>())
+        picking = result
+        val i = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if (images) "image/*" else "*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
+        try {
+            startActivityForResult(i, PICK)
+        } catch (_: ActivityNotFoundException) {
+            picking = null
+            result.success(emptyList<String>())
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK) return
+        val r = picking ?: return
+        picking = null
+        val got = mutableListOf<Uri>()
+        val clip = data?.clipData
+        if (resultCode == RESULT_OK && clip != null) for (k in 0 until clip.itemCount) clip.getItemAt(k).uri?.let { got += it }
+        else if (resultCode == RESULT_OK) data?.data?.let { got += it }
+        if (got.isEmpty()) return r.success(emptyList<String>())
+        // copies of what SI can't take are made off the main thread
+        Thread { val out = Picks.ready(this, got.take(10)); runOnUiThread { r.success(out) } }.start()
+    }
+
     override fun onDestroy() {
         asking?.success(noticeState())
         asking = null
+        picking?.success(emptyList<String>())
+        picking = null
         Updater.listener = null
         super.onDestroy()
     }
@@ -145,5 +179,6 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val NOTIFY = "android.permission.POST_NOTIFICATIONS"
         const val ASK = 7
+        const val PICK = 0x5106
     }
 }

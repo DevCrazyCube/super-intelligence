@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('si', {
   home: info.home, version: info.version, host: info.host,
   list: p => inv('fs:list', p),
   readText: (p, max) => inv('fs:readText', p, max),
+  readImage: p => inv('fs:image', p),
   writeText: (p, t) => inv('fs:writeText', p, t),
   move: (paths, dest, copy) => inv('fs:move', paths, dest, copy),
   rename: (p, name) => inv('fs:rename', p, name),
@@ -93,6 +94,7 @@ contextBridge.exposeInMainWorld('si', {
   // the desktop popup asks SI through this window, and shows the conversation it sends back
   onSpot: h => { ipcRenderer.on('spot:ask', (_e, q, f) => h.ask(q, f)); ipcRenderer.on('spot:act', (_e, a, v) => h.act(a, v)); ipcRenderer.on('spot:pull', () => h.pull()); ipcRenderer.on('spot:opened', () => h.opened()) },
   savePaste: (bytes, type) => inv('paste:save', bytes, type),
+  saveFile: (bytes, name) => inv('paste:file', bytes, name),
   spotThread: d => ipcRenderer.send('spot:thread', d),
   lookTheme: th => ipcRenderer.send('look:theme', th),
   onCursor: cb => ipcRenderer.on('cursor', (_e, x, y) => cb(x, y)),

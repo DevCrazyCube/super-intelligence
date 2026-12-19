@@ -412,6 +412,23 @@ three small programs in the panes, two full screen (with and without the mouse) 
 what reached them.
 
 ```sh
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/paste.js
+SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/phone.sh   # the phone's paperclip, among the rest
+```
+
+A screenshot pasted into a box, and on the phone what the paperclip picks, goes to the computer under
+`~/.agents/si/pastes`: pictures through `paste:save` (PNG, JPEG, WebP, GIF, named by the time), other files through
+`paste:file` (a folder of their own, under their own name made safe to point an agent at), and the message points the
+agent at them with `@`. Each shows in the box at once, faded until the computer has it, and what you send waits for
+that. On the phone the paperclip is a file input, which the app answers with Android's own picker
+(`MainActivity.pick`); `Picks.kt` turns a photo SI can't show (HEIC) or one over 5 MB into a JPEG of 2048 px at most.
+The phone's page can't load the computer's files by address, so a picture in the chat comes over the line once
+(`fs:image`, images only) and is kept. `paste.js` checks the desktop's side: shown at once, Send waiting, the file
+as pasted, the paperclip still opening Files. `phone-tour.js` picks a photo and a 3 MB file through Chrome's file
+chooser, and checks them on the computer and in the message. Android's picker itself, and the HEIC copy, are only
+tried on a phone.
+
+```sh
 node scripts/shots/pages_unit.mjs                 # pages.js, no Electron
 SI_SHOTS_OUT=/tmp/si-checks sh scripts/shots/take.sh scripts/shots/browser.js
 ```

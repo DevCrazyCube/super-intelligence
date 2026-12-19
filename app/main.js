@@ -206,6 +206,12 @@ ipcMain.handle('fs:readText', async (_e, p, max = 65536) => {
     return { text: b.toString('utf8') };
   } catch (e) { return err(e) }
 });
+// an image's bytes, for a page that can't load the computer's files by their address (SI on the phone)
+const IMGX = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+ipcMain.handle('fs:image', async (_e, p) => {
+  const type = absOk(p) && IMGX[path.extname(p).slice(1).toLowerCase()]; if (!type) return err('Not an image path');
+  try { const st = await fsp.stat(p); if (!st.isFile() || st.size > 20 * 1024 * 1024) return err('Too big to show'); return { bytes: new Uint8Array(await fsp.readFile(p)), type } } catch (e) { return err(e) }
+});
 ipcMain.handle('fs:writeText', async (_e, p, text) => {
   if (!absOk(p) || typeof text !== 'string') return err('Not a file path');
   try { await fsp.mkdir(path.dirname(p), { recursive: true }); await fsp.writeFile(p, text); return { ok: true } } catch (e) { return err(e) }
@@ -1432,6 +1438,16 @@ ipcMain.handle('paste:save', async (_e, bytes, type) => {
   const d = new Date(), p2 = n => String(n).padStart(2, '0');
   const f = path.join(PASTES, `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}-${require('crypto').randomBytes(3).toString('hex')}.${ext}`);
   try { await fsp.mkdir(PASTES, { recursive: true }); await fsp.writeFile(f, bytes); return { path: f } } catch (e) { return { error: `Couldn't save the image: ${e.message}` } }
+});
+// a file sent from the phone that isn't a picture: in a folder of its own there, under its own name (made safe to
+// point an agent at)
+ipcMain.handle('paste:file', async (_e, bytes, name) => {
+  if (!(bytes instanceof Uint8Array) || !bytes.length) return { error: "That file couldn't be read." };
+  if (bytes.length > 25 * 1024 * 1024) return { error: 'That file is over 25 MB.' };
+  const n = String(name || '').normalize('NFC').replace(/[^\p{L}\p{N} ._()+-]/gu, '-').replace(/\s+/g, ' ').replace(/^[ .-]+/, '').trim().slice(-120) || 'file';
+  const d = new Date(), p2 = x => String(x).padStart(2, '0');
+  const dir = path.join(PASTES, `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}-${require('crypto').randomBytes(3).toString('hex')}`);
+  try { await fsp.mkdir(dir, { recursive: true }); const f = path.join(dir, n); await fsp.writeFile(f, bytes); return { path: f } } catch (e) { return { error: `Couldn't save the file: ${e.message}` } }
 });
 ipcMain.on('look:theme', (_e, th) => { look = th; if (spot) spot.webContents.send('s:look', th) });
 // press, drag, release: a release that didn't move is a click
