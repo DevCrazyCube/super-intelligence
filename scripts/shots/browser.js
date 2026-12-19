@@ -12,6 +12,8 @@
   const shot = async (name, ms = 700) => { await w(ms); quiet(); await frames(3); await w(400); console.log('si:shot ' + name); await w(300) };
   const until = async (f, ms = 10000) => { for (const t0 = Date.now(); !f() && Date.now() - t0 < ms;) await w(100); return f() };
   const out = { fail: [] }; const ok = (k, v, seen) => { out[k] = v ? true : (seen === undefined ? false : seen); if (!v) out.fail.push(k) };
+  // the example world's sessions, once SI has read them (on a busy machine that takes longer than a fixed wait)
+  await until(() => SS.rorb1 && SS.rfld1, 30000);
   const s = SS.rorb1, cx = SS.rfld1;
   const step = (x, k) => APP.tmux.send(x.tmux, `::page ${k} ${x.sid || ''}`, true);
   let L = null;
@@ -123,8 +125,10 @@
   ok('auto-switch', s.tab === 'web' && s.web.k === 'local' && /^http:\/\/127\.0\.0\.1:\d+\/dev\/$/.test(s.web.u) && loaded('orbit'), [s.tab, s.web]);
   await shot('browser-auto-switch');
   tab('chat').click(); await w(500);
+  // still typing while the page comes: the hold lasts 3 s from the last key, and a send takes a moment to land
+  const typing = setInterval(() => { WEB.typed = Date.now() }, 400);
   WEB.typed = Date.now(); step(s, 'file');
-  await until(() => s.wnext?.k === 'file', 15000); await w(800);
+  await until(() => s.wnext?.k === 'file', 15000); await w(800); clearInterval(typing);
   ok('typing-holds', s.tab === 'chat' && s.wnext?.t === 'preview.html' && !!pq(s, '.wdot'), [s.tab, s.wnext]);
   PREF.webSwitch = 'view'; savePrefs();
   // a file in the session's folder opens; one outside it, and anything not a web page, doesn't
